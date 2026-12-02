@@ -36,6 +36,12 @@ class AppState {
     this.selectedChildId = id;
   }
 
+  /** Reloads everything shown on screen; called after a sync brings in changes from another phone. */
+  async reloadAll() {
+    await this.loadCaregivers();
+    await this.loadChildren();
+  }
+
   caregiverName(id: string | null): string {
     if (!id) return "Imported";
     return this.caregivers.find((c) => c.id === id)?.firstName ?? "a former caregiver";

@@ -1,5 +1,16 @@
 import Dexie, { type Table } from "dexie";
-import type { Child, Caregiver, SleepSession, DayNote } from "./types";
+import {
+  DEFAULT_FAMILY_SETTINGS,
+  type Child,
+  type Caregiver,
+  type SleepSession,
+  type DayNote,
+  type Feed,
+  type Diaper,
+  type MilkContainer,
+  type FamilySettings,
+  type Side,
+} from "./types";
 import { ageInMonths } from "./prediction";
 
 export function newId(): string {
@@ -10,8 +21,21 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
+/** Fields every local edit sets: a fresh timestamp, and the "not yet pushed" flag. */
+function stamp(): { updatedAt: string; dirty: 1 } {
+  return { updatedAt: nowIso(), dirty: 1 };
+}
+
+function created(): { createdAt: string; updatedAt: string; dirty: 1 } {
+  const now = nowIso();
+  return { createdAt: now, updatedAt: now, dirty: 1 };
+}
+
 const DEFAULT_BEDTIME = "19:30";
 const DEFAULT_WAKE_TIME = "06:30";
+
+/** Children this old or older start with the feed and diaper cards hidden. */
+const FEEDS_AND_DIAPERS_DEFAULT_MAX_AGE_MONTHS = 24;
 
 function defaultNapCountForAge(ageMonths: number): number {
   if (ageMonths < 6) return 4;
@@ -26,6 +50,10 @@ class SleepTrackerDB extends Dexie {
   caregivers!: Table<Caregiver, string>;
   sessions!: Table<SleepSession, string>;
   notes!: Table<DayNote, string>;
+  feeds!: Table<Feed, string>;
+  diapers!: Table<Diaper, string>;
+  containers!: Table<MilkContainer, string>;
+  settings!: Table<FamilySettings, string>;
 
   constructor() {
     super("sleep-tracker");
@@ -78,10 +106,74 @@ class SleepTrackerDB extends Dexie {
             delete n.deleted;
           });
       });
+
+    // v3: feeds, diapers, milk bags and family settings. Every table gains a
+    // `dirty` index so sync can push only what changed on this device. All
+    // existing rows are kept; nothing is deleted or rewritten beyond adding
+    // the new fields.
+    this.version(3)
+      .stores({
+        children: "id, updatedAt, dirty",
+        caregivers: "id, updatedAt, dirty",
+        sessions: "id, childId, startTime, updatedAt, dirty",
+        notes: "id, [childId+date], updatedAt, dirty",
+        feeds: "id, childId, startTime, updatedAt, dirty",
+        diapers: "id, childId, time, updatedAt, dirty",
+        containers: "id, number, updatedAt, dirty",
+        settings: "id, dirty",
+      })
+      .upgrade(async (tx) => {
+        const now = nowIso();
+        await tx
+          .table("children")
+          .toCollection()
+          .modify((c: any) => {
+            const older = ageInMonths(c.dateOfBirth, new Date()) >= FEEDS_AND_DIAPERS_DEFAULT_MAX_AGE_MONTHS;
+            c.predictionsEnabled = c.predictionsEnabled ?? true;
+            c.trackFeeds = c.trackFeeds ?? !older;
+            c.trackDiapers = c.trackDiapers ?? !older;
+            // Only a child whose cards start hidden differs from the cloud's
+            // defaults, so only that row needs a newer timestamp to win.
+            if (older) c.updatedAt = now;
+            c.dirty = 1;
+          });
+        await tx
+          .table("caregivers")
+          .toCollection()
+          .modify((c: any) => {
+            c.deletedAt = c.deletedAt ?? null;
+            c.dirty = 1;
+          });
+        // Marked dirty so the first sync offers them to the cloud; the sync
+        // pulls first and never overwrites a newer cloud copy.
+        await tx
+          .table("sessions")
+          .toCollection()
+          .modify((s: any) => {
+            s.dirty = 1;
+          });
+        await tx
+          .table("notes")
+          .toCollection()
+          .modify((n: any) => {
+            n.dirty = 1;
+          });
+      });
   }
 }
 
 export const db = new SleepTrackerDB();
+
+/** Asks the browser not to clear this site's data on its own. Safe to call repeatedly. */
+export async function requestPersistentStorage(): Promise<boolean> {
+  try {
+    if (!navigator.storage?.persist) return false;
+    if (await navigator.storage.persisted()) return true;
+    return await navigator.storage.persist();
+  } catch {
+    return false;
+  }
+}
 
 // --- Device caregiver identity (local to this browser/install, not auth) ---
 
@@ -104,30 +196,27 @@ export function clearDeviceCaregiverId(): void {
 export const MAX_CAREGIVERS = 4;
 
 export async function createCaregiver(firstName: string, avatar: string | null = null): Promise<Caregiver> {
-  const caregiver: Caregiver = {
-    id: newId(),
-    firstName,
-    avatar,
-    createdAt: nowIso(),
-    updatedAt: nowIso(),
-  };
+  const caregiver: Caregiver = { id: newId(), firstName, avatar, deletedAt: null, ...created() };
   await db.caregivers.put(caregiver);
   return caregiver;
 }
 
-export async function listCaregivers(): Promise<Caregiver[]> {
-  return db.caregivers.toArray();
+/** Active caregivers by default; pass true to include removed ones (for naming old entries). */
+export async function listCaregivers(includeRemoved = false): Promise<Caregiver[]> {
+  const all = await db.caregivers.toArray();
+  return includeRemoved ? all : all.filter((c) => !c.deletedAt);
 }
 
 export async function updateCaregiver(
   id: string,
   patch: Partial<Pick<Caregiver, "firstName" | "avatar">>,
 ): Promise<void> {
-  await db.caregivers.update(id, { ...patch, updatedAt: nowIso() });
+  await db.caregivers.update(id, { ...patch, ...stamp() });
 }
 
+/** Removed caregivers are kept (marked removed) so sync cannot bring them back and old entries keep their name. */
 export async function removeCaregiver(id: string): Promise<void> {
-  await db.caregivers.delete(id);
+  await db.caregivers.update(id, { deletedAt: nowIso(), ...stamp() });
   if (getDeviceCaregiverId() === id) clearDeviceCaregiverId();
 }
 
@@ -141,6 +230,7 @@ export async function createChild(
   overrides: Partial<Pick<Child, "avatar" | "typicalBedtime" | "typicalWakeTime" | "typicalNapCount">> = {},
 ): Promise<Child> {
   const ageMonths = ageInMonths(dateOfBirth, new Date());
+  const older = ageMonths >= FEEDS_AND_DIAPERS_DEFAULT_MAX_AGE_MONTHS;
   const child: Child = {
     id: newId(),
     name,
@@ -150,8 +240,10 @@ export async function createChild(
     typicalWakeTime: overrides.typicalWakeTime ?? DEFAULT_WAKE_TIME,
     typicalNapCount: overrides.typicalNapCount ?? defaultNapCountForAge(ageMonths),
     hidden: false,
-    createdAt: nowIso(),
-    updatedAt: nowIso(),
+    predictionsEnabled: false, // a new child starts with predictions off
+    trackFeeds: !older,
+    trackDiapers: !older,
+    ...created(),
   };
   await db.children.put(child);
   return child;
@@ -159,20 +251,32 @@ export async function createChild(
 
 export async function listChildren(includeHidden = false): Promise<Child[]> {
   const all = await db.children.toArray();
+  all.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   return includeHidden ? all : all.filter((c) => !c.hidden);
 }
 
 export async function updateChild(
   id: string,
   patch: Partial<
-    Pick<Child, "name" | "dateOfBirth" | "avatar" | "typicalBedtime" | "typicalWakeTime" | "typicalNapCount">
+    Pick<
+      Child,
+      | "name"
+      | "dateOfBirth"
+      | "avatar"
+      | "typicalBedtime"
+      | "typicalWakeTime"
+      | "typicalNapCount"
+      | "predictionsEnabled"
+      | "trackFeeds"
+      | "trackDiapers"
+    >
   >,
 ): Promise<void> {
-  await db.children.update(id, { ...patch, updatedAt: nowIso() });
+  await db.children.update(id, { ...patch, ...stamp() });
 }
 
 export async function setChildHidden(id: string, hidden: boolean): Promise<void> {
-  await db.children.update(id, { hidden, updatedAt: nowIso() });
+  await db.children.update(id, { hidden, ...stamp() });
 }
 
 // --- Sleep sessions ---
@@ -189,16 +293,15 @@ export async function startSleepSession(
     endTime: null,
     excluded: false,
     loggedBy,
-    createdAt: nowIso(),
-    updatedAt: nowIso(),
     deletedAt: null,
+    ...created(),
   };
   await db.sessions.put(session);
   return session;
 }
 
 export async function endSleepSession(id: string, endTime = nowIso()): Promise<void> {
-  await db.sessions.update(id, { endTime, updatedAt: nowIso() });
+  await db.sessions.update(id, { endTime, ...stamp() });
 }
 
 export async function addPastSleepSession(
@@ -214,9 +317,8 @@ export async function addPastSleepSession(
     endTime,
     excluded: false,
     loggedBy,
-    createdAt: nowIso(),
-    updatedAt: nowIso(),
     deletedAt: null,
+    ...created(),
   };
   await db.sessions.put(session);
   return session;
@@ -226,16 +328,16 @@ export async function updateSleepSession(
   id: string,
   patch: Partial<Pick<SleepSession, "startTime" | "endTime" | "excluded">>,
 ): Promise<void> {
-  await db.sessions.update(id, { ...patch, updatedAt: nowIso() });
+  await db.sessions.update(id, { ...patch, ...stamp() });
 }
 
 /** Soft delete: hides the session everywhere immediately, but stays undoable for 5 minutes. */
 export async function softDeleteSession(id: string): Promise<void> {
-  await db.sessions.update(id, { deletedAt: nowIso(), updatedAt: nowIso() });
+  await db.sessions.update(id, { deletedAt: nowIso(), ...stamp() });
 }
 
 export async function undoDeleteSession(id: string): Promise<void> {
-  await db.sessions.update(id, { deletedAt: null, updatedAt: nowIso() });
+  await db.sessions.update(id, { deletedAt: null, ...stamp() });
 }
 
 export const UNDO_WINDOW_MS = 5 * 60 * 1000;
@@ -269,17 +371,332 @@ export async function getDayNote(childId: string, date: string): Promise<DayNote
 export async function setDayNote(childId: string, date: string, text: string, author: string | null): Promise<void> {
   const existing = await getDayNote(childId, date);
   if (existing) {
-    await db.notes.update(existing.id, { text, author, updatedAt: nowIso() });
+    await db.notes.update(existing.id, { text, author, ...stamp() });
   } else {
-    const note: DayNote = {
-      id: newId(),
-      childId,
-      date,
-      text,
-      author,
-      createdAt: nowIso(),
-      updatedAt: nowIso(),
-    };
+    const note: DayNote = { id: newId(), childId, date, text, author, ...created() };
     await db.notes.put(note);
   }
+}
+
+// --- Diapers ---
+
+export async function logDiaper(
+  childId: string,
+  kind: Diaper["kind"],
+  loggedBy: string | null,
+  time = nowIso(),
+): Promise<Diaper> {
+  const diaper: Diaper = { id: newId(), childId, time, kind, note: null, loggedBy, deletedAt: null, ...created() };
+  await db.diapers.put(diaper);
+  return diaper;
+}
+
+export async function updateDiaper(id: string, patch: Partial<Pick<Diaper, "time" | "kind" | "note">>): Promise<void> {
+  await db.diapers.update(id, { ...patch, ...stamp() });
+}
+
+export async function setDiaperDeleted(id: string, deleted: boolean): Promise<void> {
+  await db.diapers.update(id, { deletedAt: deleted ? nowIso() : null, ...stamp() });
+}
+
+export async function listDiapersForChild(childId: string): Promise<Diaper[]> {
+  const rows = await db.diapers.where("childId").equals(childId).toArray();
+  return rows.filter((d) => !d.deletedAt).sort((a, b) => a.time.localeCompare(b.time));
+}
+
+// --- Feeds ---
+
+function blankFeed(childId: string, loggedBy: string | null): Feed {
+  return {
+    id: newId(),
+    childId,
+    kind: "nursing",
+    startTime: nowIso(),
+    endTime: null,
+    leftSeconds: 0,
+    rightSeconds: 0,
+    activeSide: null,
+    activeSince: null,
+    firstSide: null,
+    milkType: null,
+    amountOz: null,
+    containerId: null,
+    note: null,
+    loggedBy,
+    deletedAt: null,
+    ...created(),
+  };
+}
+
+/** Seconds on each side right now, including the side that is still counting. */
+export function nursingSeconds(feed: Feed, now: Date = new Date()): { left: number; right: number; total: number } {
+  let left = feed.leftSeconds;
+  let right = feed.rightSeconds;
+  if (feed.activeSide && feed.activeSince) {
+    const running = Math.max(0, (now.getTime() - new Date(feed.activeSince).getTime()) / 1000);
+    if (feed.activeSide === "left") left += running;
+    else right += running;
+  }
+  return { left, right, total: left + right };
+}
+
+/** Length of a finished feed in seconds: the timed sides if there are any, otherwise start to end. */
+export function feedDurationSeconds(feed: Feed, now: Date = new Date()): number {
+  const sides = nursingSeconds(feed, now).total;
+  if (sides > 0) return sides;
+  if (!feed.endTime) return 0;
+  return Math.max(0, (new Date(feed.endTime).getTime() - new Date(feed.startTime).getTime()) / 1000);
+}
+
+/** Starts the nursing timer on one side. */
+export async function startNursing(childId: string, side: Side, loggedBy: string | null): Promise<Feed> {
+  const now = nowIso();
+  const feed: Feed = { ...blankFeed(childId, loggedBy), startTime: now, activeSide: side, activeSince: now, firstSide: side };
+  await db.feeds.put(feed);
+  return feed;
+}
+
+/** Tapping the running side pauses it; tapping the other side switches to it. */
+export async function tapNursingSide(id: string, side: Side): Promise<void> {
+  const feed = await db.feeds.get(id);
+  if (!feed || feed.endTime) return;
+  const now = new Date();
+  const banked = nursingSeconds(feed, now);
+  const pausing = feed.activeSide === side;
+  await db.feeds.update(id, {
+    leftSeconds: Math.round(banked.left),
+    rightSeconds: Math.round(banked.right),
+    activeSide: pausing ? null : side,
+    activeSince: pausing ? null : now.toISOString(),
+    ...stamp(),
+  });
+}
+
+export async function finishNursing(id: string, endTime: string = nowIso()): Promise<void> {
+  const feed = await db.feeds.get(id);
+  if (!feed) return;
+  const banked = nursingSeconds(feed, new Date(endTime));
+  await db.feeds.update(id, {
+    leftSeconds: Math.round(banked.left),
+    rightSeconds: Math.round(banked.right),
+    activeSide: null,
+    activeSince: null,
+    endTime,
+    ...stamp(),
+  });
+}
+
+/** A nursing session with no live timing: `minutes` long, ending at `endTime`. Sides can be set afterwards. */
+export async function logQuickNursing(
+  childId: string,
+  loggedBy: string | null,
+  minutes = 10,
+  endTime: string = nowIso(),
+): Promise<Feed> {
+  const start = new Date(new Date(endTime).getTime() - minutes * 60000).toISOString();
+  const feed: Feed = { ...blankFeed(childId, loggedBy), startTime: start, endTime };
+  await db.feeds.put(feed);
+  return feed;
+}
+
+/** Splits an untimed feed's length across the chosen side(s). */
+export async function setNursingSides(id: string, sides: Side | "both"): Promise<void> {
+  const feed = await db.feeds.get(id);
+  if (!feed || !feed.endTime) return;
+  const total = Math.round((new Date(feed.endTime).getTime() - new Date(feed.startTime).getTime()) / 1000);
+  const half = Math.round(total / 2);
+  await db.feeds.update(id, {
+    leftSeconds: sides === "left" ? total : sides === "both" ? half : 0,
+    rightSeconds: sides === "right" ? total : sides === "both" ? total - half : 0,
+    firstSide: sides === "right" ? "right" : "left",
+    ...stamp(),
+  });
+}
+
+export async function addPastNursing(
+  childId: string,
+  loggedBy: string | null,
+  startTime: string,
+  leftMinutes: number,
+  rightMinutes: number,
+): Promise<Feed> {
+  const totalMs = (leftMinutes + rightMinutes) * 60000;
+  const feed: Feed = {
+    ...blankFeed(childId, loggedBy),
+    startTime,
+    endTime: new Date(new Date(startTime).getTime() + totalMs).toISOString(),
+    leftSeconds: leftMinutes * 60,
+    rightSeconds: rightMinutes * 60,
+    firstSide: leftMinutes > 0 ? "left" : rightMinutes > 0 ? "right" : null,
+  };
+  await db.feeds.put(feed);
+  return feed;
+}
+
+export async function addBottle(
+  childId: string,
+  loggedBy: string | null,
+  time: string,
+  milkType: "pumped" | "formula",
+  amountOz: number,
+  containerId: string | null,
+): Promise<Feed> {
+  const feed: Feed = {
+    ...blankFeed(childId, loggedBy),
+    kind: "bottle",
+    startTime: time,
+    endTime: time,
+    milkType,
+    amountOz,
+    containerId: milkType === "pumped" ? containerId : null,
+  };
+  await db.feeds.put(feed);
+  if (feed.containerId) await recomputeContainer(feed.containerId);
+  return feed;
+}
+
+export async function updateFeed(
+  id: string,
+  patch: Partial<
+    Pick<Feed, "startTime" | "endTime" | "leftSeconds" | "rightSeconds" | "firstSide" | "amountOz" | "note">
+  >,
+): Promise<void> {
+  const before = await db.feeds.get(id);
+  await db.feeds.update(id, { ...patch, ...stamp() });
+  if (before?.containerId) await recomputeContainer(before.containerId);
+}
+
+/** Deleting a pumped-milk bottle puts that milk back in its bag. */
+export async function setFeedDeleted(id: string, deleted: boolean): Promise<void> {
+  const feed = await db.feeds.get(id);
+  if (!feed) return;
+  await db.feeds.update(id, { deletedAt: deleted ? nowIso() : null, ...stamp() });
+  if (feed.containerId) await recomputeContainer(feed.containerId);
+}
+
+export async function listFeedsForChild(childId: string): Promise<Feed[]> {
+  const rows = await db.feeds.where("childId").equals(childId).toArray();
+  return rows.filter((f) => !f.deletedAt).sort((a, b) => a.startTime.localeCompare(b.startTime));
+}
+
+// --- Milk bags ---
+
+async function nextContainerNumber(): Promise<number> {
+  // Includes deleted and used bags: a number is never handed out twice.
+  const last = await db.containers.orderBy("number").last();
+  return (last?.number ?? 0) + 1;
+}
+
+/** One pumping session split evenly into `bags` numbered bags. */
+export async function addPump(
+  totalOz: number,
+  bags: number,
+  location: MilkContainer["location"],
+  loggedBy: string | null,
+  pumpedAt: string = nowIso(),
+): Promise<MilkContainer[]> {
+  const count = Math.max(1, Math.round(bags));
+  const each = Math.round((totalOz / count) * 100) / 100;
+  const pumpId = newId();
+  const first = await nextContainerNumber();
+  const rows: MilkContainer[] = [];
+  for (let i = 0; i < count; i++) {
+    rows.push({
+      id: newId(),
+      number: first + i,
+      originalOz: each,
+      amountOz: each,
+      pumpedAt,
+      pumpId,
+      location,
+      frozenAt: location === "freezer" ? pumpedAt : null,
+      lastFedAt: null,
+      status: "stored",
+      loggedBy,
+      deletedAt: null,
+      ...created(),
+    });
+  }
+  await db.containers.bulkPut(rows);
+  return rows;
+}
+
+export async function setPumpDeleted(pumpId: string, deleted: boolean): Promise<void> {
+  const rows = (await db.containers.toArray()).filter((c) => c.pumpId === pumpId);
+  for (const row of rows) {
+    await db.containers.update(row.id, { deletedAt: deleted ? nowIso() : null, ...stamp() });
+  }
+}
+
+export async function freezeContainer(id: string, at: string = nowIso()): Promise<void> {
+  await db.containers.update(id, { location: "freezer", frozenAt: at, ...stamp() });
+}
+
+export async function setContainerDiscarded(id: string, discarded: boolean): Promise<void> {
+  await db.containers.update(id, { status: discarded ? "discarded" : "stored", ...stamp() });
+  if (!discarded) await recomputeContainer(id);
+}
+
+export async function updateContainer(
+  id: string,
+  patch: Partial<Pick<MilkContainer, "originalOz" | "pumpedAt">>,
+): Promise<void> {
+  await db.containers.update(id, { ...patch, ...stamp() });
+  await recomputeContainer(id);
+}
+
+/**
+ * A bag's remaining amount, "opened" time and location are worked out from
+ * the bottles fed from it, so deleting or editing a bottle (on any phone)
+ * always leaves the bag correct.
+ */
+export async function recomputeContainer(id: string): Promise<void> {
+  const bag = await db.containers.get(id);
+  if (!bag) return;
+  const bottles = (await db.feeds.toArray()).filter((f) => f.containerId === id && !f.deletedAt);
+  const fed = bottles.reduce((sum, f) => sum + (f.amountOz ?? 0), 0);
+  const amountOz = Math.max(0, Math.round((bag.originalOz - fed) * 100) / 100);
+  const lastFedAt = bottles.length ? bottles.map((f) => f.startTime).sort().at(-1)! : null;
+  // Leftover from a frozen bag goes back in the fridge, not the freezer.
+  const location: MilkContainer["location"] = bag.frozenAt && !lastFedAt ? "freezer" : "fridge";
+  const status: MilkContainer["status"] =
+    bag.status === "discarded" ? "discarded" : amountOz <= 0 ? "used" : "stored";
+  if (
+    amountOz === bag.amountOz &&
+    lastFedAt === bag.lastFedAt &&
+    location === bag.location &&
+    status === bag.status
+  ) {
+    return;
+  }
+  await db.containers.update(id, { amountOz, lastFedAt, location, status, ...stamp() });
+}
+
+export async function recomputeAllContainers(): Promise<void> {
+  const bags = await db.containers.toArray();
+  for (const bag of bags) {
+    if (!bag.deletedAt) await recomputeContainer(bag.id);
+  }
+}
+
+export async function listContainers(): Promise<MilkContainer[]> {
+  const rows = await db.containers.toArray();
+  return rows.filter((c) => !c.deletedAt).sort((a, b) => a.number - b.number);
+}
+
+// --- Family settings ---
+
+export async function getFamilySettings(): Promise<FamilySettings> {
+  const row = await db.settings.get("family");
+  if (row) return row;
+  // Defaults carry the oldest possible timestamp so any real setting wins a merge.
+  const epoch = new Date(0).toISOString();
+  return { ...DEFAULT_FAMILY_SETTINGS, createdAt: epoch, updatedAt: epoch };
+}
+
+export async function updateFamilySettings(
+  patch: Partial<Pick<FamilySettings, "fridgeDays" | "freezerMonths" | "openedHours">>,
+): Promise<void> {
+  const current = await getFamilySettings();
+  await db.settings.put({ ...current, ...patch, createdAt: current.createdAt, ...stamp() });
 }

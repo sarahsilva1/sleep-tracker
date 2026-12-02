@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { appState } from "./lib/appState.svelte";
-  import { startAutoSync } from "./lib/sync";
+  import { startAutoSync, onSyncApplied } from "./lib/sync";
+  import { requestPersistentStorage } from "./lib/db";
   import CaregiverPicker from "./lib/CaregiverPicker.svelte";
   import AddChild from "./lib/AddChild.svelte";
   import Home from "./lib/Home.svelte";
@@ -20,7 +21,9 @@
     await appState.loadCaregivers();
     await appState.loadChildren();
     loaded = true;
+    onSyncApplied(() => appState.reloadAll());
     startAutoSync();
+    requestPersistentStorage();
   });
 </script>
 

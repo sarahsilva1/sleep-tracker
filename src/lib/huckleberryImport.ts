@@ -175,6 +175,7 @@ export async function importHuckleberryCsv(
       createdAt: nowIso(),
       updatedAt: nowIso(),
       deletedAt: null,
+      dirty: 1,
     };
     await db.sessions.put(session);
     result.imported++;
@@ -186,6 +187,7 @@ export async function importHuckleberryCsv(
         await db.notes.update(existing.id, {
           text: existing.text ? `${existing.text}\n${row.notes}` : row.notes,
           updatedAt: nowIso(),
+          dirty: 1,
         });
       } else {
         await db.notes.put({
@@ -196,6 +198,7 @@ export async function importHuckleberryCsv(
           author: null,
           createdAt: nowIso(),
           updatedAt: nowIso(),
+          dirty: 1,
         });
         result.notesImported++;
       }

@@ -1,8 +1,10 @@
 -- SweetSpot / wind-down tracker sync schema for Supabase (Postgres).
 --
--- This is a full reset-and-recreate script, not an incremental migration —
--- safe for this project's current test-only data. Re-run this whole file in
--- the Supabase SQL editor whenever the schema changes.
+-- WARNING: this file DROPS AND RECREATES every table. It is only for setting
+-- up a brand-new, empty project. NEVER run it against a database that holds
+-- real data. To update an existing database, run the numbered files in
+-- supabase/migrations/ instead — those only add things and are safe to
+-- re-run. (A brand-new project needs this file first, then the migrations.)
 --
 -- Design: there is no username/password auth. Each device signs in
 -- anonymously (Supabase anonymous auth) and joins exactly one "family" by

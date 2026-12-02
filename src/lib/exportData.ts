@@ -99,9 +99,9 @@ export async function importJson(text: string): Promise<ImportSummary> {
       const existing = await (table as any).get(row.id);
       if (!existing) {
         added++;
-        await (table as any).put(row);
+        await (table as any).put({ ...row, dirty: 1 });
       } else if (new Date(row.updatedAt) > new Date(existing.updatedAt)) {
-        await (table as any).put(row);
+        await (table as any).put({ ...row, dirty: 1 });
       }
     }
     return added;
@@ -119,9 +119,9 @@ export async function importJson(text: string): Promise<ImportSummary> {
     const existing = await db.sessions.get(session.id);
     if (!existing) {
       summary.sessionsAdded++;
-      await db.sessions.put(session);
+      await db.sessions.put({ ...session, dirty: 1 });
     } else if (new Date(session.updatedAt) > new Date(existing.updatedAt)) {
-      await db.sessions.put(session);
+      await db.sessions.put({ ...session, dirty: 1 });
     }
   }
 
