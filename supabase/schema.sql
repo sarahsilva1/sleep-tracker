@@ -17,7 +17,8 @@
 -- Enable anonymous sign-ins for this project once, outside of SQL:
 -- Authentication -> Sign In / Providers -> "Allow anonymous sign-ins".
 
-create extension if not exists pgcrypto;
+-- Supabase keeps pgcrypto in its "extensions" schema; the functions below look there for gen_salt / crypt.
+create extension if not exists pgcrypto with schema extensions;
 
 drop table if exists redeem_attempts cascade;
 drop table if exists setup_codes cascade;
@@ -184,7 +185,7 @@ create or replace function generate_setup_code_for_family(p_family_id uuid, p_tt
 returns text
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_code text;
@@ -208,7 +209,7 @@ create or replace function create_family()
 returns table (family_id uuid, setup_code text)
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_family_id uuid;
@@ -231,7 +232,7 @@ create or replace function create_setup_code()
 returns text
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_family_id uuid;
@@ -260,7 +261,7 @@ create or replace function redeem_setup_code(code text)
 returns uuid
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_family_id uuid;
