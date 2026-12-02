@@ -36,7 +36,7 @@
       {#each stats as s, i (s.key)}
         <div class="bc" class:part={s.partial}>
           {#if span === 7}<div class="bv">{pick(s) > 0 ? show(pick(s)) : ""}</div>{/if}
-          <div class="bb" style="height:{(pick(s) / max) * 62}px"></div>
+          <div class="bb" class:zero={pick(s) === 0} style="height:{(pick(s) / max) * 62}px"></div>
           {#if span === 7}
             <div class="bl">{weekday(s.key)}</div>
           {:else}
@@ -148,6 +148,9 @@
     min-height: 2px;
     border-radius: 6px 6px 2px 2px;
     background: var(--m);
+  }
+  .bb.zero {
+    min-height: 0;
   }
   .month .bb {
     border-radius: 3px 3px 1px 1px;

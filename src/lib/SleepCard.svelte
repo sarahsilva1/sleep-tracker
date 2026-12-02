@@ -4,7 +4,17 @@
   import { clock } from "./clock.svelte";
   import { ui } from "./ui.svelte";
   import { SavedNote } from "./savedNote.svelte";
-  import { startSleepSession, endSleepSession, getRunningSession, softDeleteSession, updateSleepSession, db } from "./db";
+  import {
+    startSleepSession,
+    endSleepSession,
+    getRunningSession,
+    softDeleteSession,
+    updateSleepSession,
+    updateChild,
+    db,
+  } from "./db";
+  import { requestSync } from "./sync";
+  import { sleepLooksRegular, offerDismissed, dismissOffer } from "./regularity";
   import { predictWindDown, predictEstimatedWake } from "./prediction";
   import { formatDuration, formatTime } from "./format";
 
@@ -49,6 +59,29 @@
     return null;
   });
   let learning = $derived((windDown?.daysOfData ?? wake?.daysOfData ?? 3) < 3);
+
+  // With predictions off, offer them once the last week of sleep looks steady enough to predict.
+  let offerHidden = $state(false);
+  let offerPredictions = $derived(
+    child !== null &&
+      !child.predictionsEnabled &&
+      !offerHidden &&
+      !offerDismissed(child.id, clock.now) &&
+      sleepLooksRegular(sessions, clock.now),
+  );
+
+  async function turnOnPredictions() {
+    if (!child) return;
+    await updateChild(child.id, { predictionsEnabled: true });
+    await appState.loadChildren();
+    requestSync();
+  }
+
+  function notNow() {
+    if (!child) return;
+    dismissOffer(child.id);
+    offerHidden = true;
+  }
 
   async function toggle() {
     if (!child || busy) return;
@@ -118,6 +151,16 @@
     <div class="row" class:tight={hero !== null}>
       <button class="btn solid" disabled={busy} onclick={toggle}>{running ? "Log wake-up" : "Log Sleep"}</button>
     </div>
+
+    {#if offerPredictions && !note.current}
+      <div class="note" role="status">
+        <div class="nt">{child.name}'s sleep is looking more regular. Turn on sleep predictions?</div>
+        <div class="nchips">
+          <button class="nchip" onclick={turnOnPredictions}>Turn on</button>
+          <button class="nchip end" onclick={notNow}>Not now</button>
+        </div>
+      </div>
+    {/if}
 
     {#if note.current}
       <div class="note" role="status">
