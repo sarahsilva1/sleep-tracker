@@ -2,6 +2,7 @@
   import { appState } from "./appState.svelte";
   import { createCaregiver, setDeviceCaregiverId, MAX_CAREGIVERS } from "./db";
   import { requestSync } from "./sync";
+  import JoinFamily from "./JoinFamily.svelte";
 
   let newName = $state("");
   let saving = $state(false);
@@ -43,6 +44,8 @@
       {saving ? "Saving…" : "That's me"}
     </button>
   {/if}
+
+  <JoinFamily />
 </div>
 
 <style>

@@ -2,6 +2,7 @@
   import { createChild } from "./db";
   import { appState } from "./appState.svelte";
   import { requestSync } from "./sync";
+  import JoinFamily from "./JoinFamily.svelte";
 
   /** `embedded` when shown inside a sheet rather than as the first-run screen. */
   let { onDone, embedded = false }: { onDone: () => void; embedded?: boolean } = $props();
@@ -41,6 +42,7 @@
       {saving ? "Saving…" : embedded ? "Add child" : "Start tracking"}
     </button>
   </div>
+  {#if !embedded}<JoinFamily />{/if}
 </div>
 
 <style>
