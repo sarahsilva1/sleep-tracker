@@ -248,7 +248,10 @@ export async function importHuckleberryCsv(
           ...stamp(),
         };
       } else {
-        const sides = [first, second].filter((s) => s !== null);
+        // Huckleberry always writes the right side in one column and the left in the other, whichever
+        // came first, so the starting side is only known when a single side was used. A side logged
+        // as 00:00 was not used.
+        const sides = [first, second].filter((s) => s !== null && s.seconds > 0) as { side: Side; seconds: number }[];
         const left = sides.filter((s) => s.side === "left").reduce((sum, s) => sum + s.seconds, 0);
         const right = sides.filter((s) => s.side === "right").reduce((sum, s) => sum + s.seconds, 0);
         const sidesTotal = left + right;
@@ -263,7 +266,7 @@ export async function importHuckleberryCsv(
           endTime: endTime.toISOString(),
           leftSeconds: left,
           rightSeconds: right,
-          firstSide: sides[0]?.side ?? null,
+          firstSide: sides.length === 1 ? sides[0].side : null,
           milkType: null,
           amountOz: null,
           containerId: null,

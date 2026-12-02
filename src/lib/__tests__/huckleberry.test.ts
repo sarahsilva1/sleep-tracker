@@ -9,7 +9,8 @@ const CSV = `"Type","Start","End","Duration","Start Condition","Start Location",
 "Feed","2026-11-03 13:27",,,"Breast Milk","Bottle","1oz",,
 "Feed","2026-11-03 12:20",,,"Formula","Bottle","120ml",,
 "Feed","2026-11-01 16:20","2026-11-01 16:43","00:23","00:13R","Breast","00:10L","Sleepy",
-"Feed","2026-11-01 10:05","2026-11-01 10:17","00:12","00:12L","Breast",,,
+"Feed","2026-11-01 10:05","2026-11-01 10:17","00:12",,"Breast","00:12L",,
+"Feed","2026-10-31 05:00","2026-10-31 05:14","00:14","00:14R","Breast","00:00L",,
 "Diaper","2026-11-03 15:12",,,,,"Pee",,
 "Diaper","2026-11-02 17:55",,,,,"Poo",,
 "Diaper","2026-11-02 09:10",,,,,"Both, pee:medium poo:large",,
@@ -28,9 +29,9 @@ it("imports sleeps, nursing, bottles and diapers from a Huckleberry export", asy
   const result = await importHuckleberryCsv(CSV, { childId: child.id, timeZone: "UTC" });
 
   expect(result).toMatchObject({
-    totalRows: 12,
+    totalRows: 13,
     sleepsImported: 2,
-    feedsImported: 4,
+    feedsImported: 5,
     diapersImported: 3,
     alreadyImported: 0,
     unreadable: 1, // the dry diaper
@@ -38,7 +39,10 @@ it("imports sleeps, nursing, bottles and diapers from a Huckleberry export", asy
   });
 
   const feeds = (await db.feeds.toArray()).sort((a, b) => a.startTime.localeCompare(b.startTime));
-  const [leftOnly, bothSides, formula, pumped] = feeds;
+  const [rightOnly, leftOnly, bothSides, formula, pumped] = feeds;
+
+  // A side logged as 00:00 was not used.
+  expect(rightOnly).toMatchObject({ kind: "nursing", leftSeconds: 0, rightSeconds: 840, firstSide: "right" });
 
   expect(leftOnly).toMatchObject({ kind: "nursing", leftSeconds: 720, rightSeconds: 0, firstSide: "left" });
   expect(bothSides).toMatchObject({
@@ -47,7 +51,7 @@ it("imports sleeps, nursing, bottles and diapers from a Huckleberry export", asy
     endTime: "2026-11-01T16:43:00.000Z",
     leftSeconds: 600,
     rightSeconds: 780,
-    firstSide: "right", // the side in Start Condition came first
+    firstSide: null, // the export doesn't say which side came first
     note: "Sleepy",
   });
   expect(feedDurationSeconds(bothSides)).toBe(23 * 60);
@@ -67,9 +71,9 @@ it("can be run again on the same file without adding anything twice", async () =
   await importHuckleberryCsv(CSV, { childId: child.id, timeZone: "UTC" });
   const again = await importHuckleberryCsv(CSV, { childId: child.id, timeZone: "UTC" });
 
-  expect(again).toMatchObject({ sleepsImported: 0, feedsImported: 0, diapersImported: 0, alreadyImported: 9 });
+  expect(again).toMatchObject({ sleepsImported: 0, feedsImported: 0, diapersImported: 0, alreadyImported: 10 });
   expect(await db.sessions.count()).toBe(2);
-  expect(await db.feeds.count()).toBe(4);
+  expect(await db.feeds.count()).toBe(5);
   expect(await db.diapers.count()).toBe(3);
 });
 

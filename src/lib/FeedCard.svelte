@@ -29,7 +29,8 @@
   let last = $derived(
     finished.length ? finished.reduce((a, b) => ((a.endTime ?? a.startTime) > (b.endTime ?? b.startTime) ? a : b)) : null,
   );
-  let lastNursing = $derived(finished.filter((f) => f.kind === "nursing" && f.firstSide).at(-1) ?? null);
+  // The most recent nursing session; its starting side is only shown when it is known.
+  let lastNursing = $derived(finished.filter((f) => f.kind === "nursing").at(-1) ?? null);
 
   /** The timer is open but no side has been tapped yet: nothing is saved or counting. */
   let timerOpen = $state(false);
@@ -150,7 +151,7 @@
           {:else}
             <div class="ctitle serif">Nursing</div>
             <div class="cdetail">
-              {lastNursing ? `Last feed started on the ${lastNursing.firstSide}` : "Tap a side to start timing"}
+              {lastNursing?.firstSide ? `Last feed started on the ${lastNursing.firstSide}` : "Tap a side to start timing"}
             </div>
           {/if}
         </div>
