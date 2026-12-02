@@ -1,8 +1,10 @@
 <script lang="ts">
   import { createChild } from "./db";
   import { appState } from "./appState.svelte";
+  import { requestSync } from "./sync";
 
-  let { onDone }: { onDone: () => void } = $props();
+  /** `embedded` when shown inside a sheet rather than as the first-run screen. */
+  let { onDone, embedded = false }: { onDone: () => void; embedded?: boolean } = $props();
 
   let name = $state("");
   let dob = $state("");
@@ -11,62 +13,54 @@
   async function save() {
     if (!name.trim() || !dob) return;
     saving = true;
-    await createChild(name.trim(), dob);
+    const child = await createChild(name.trim(), dob);
     await appState.loadChildren();
+    appState.selectChild(child.id);
+    requestSync();
     saving = false;
-    name = "";
-    dob = "";
     onDone();
   }
 </script>
 
-<div class="wrap">
-  <div class="card">
-    <h1>Welcome</h1>
-    <p class="muted">Add a child to start tracking sleep. You can add a second later in Settings.</p>
-    <label>
-      Name
-      <input type="text" bind:value={name} placeholder="e.g. Mira" autocomplete="off" />
-    </label>
-    <label>
-      Date of birth
-      <input type="date" bind:value={dob} max={new Date().toISOString().slice(0, 10)} />
-    </label>
-    <button class="btn-primary" disabled={!name.trim() || !dob || saving} onclick={save}>
-      {saving ? "Saving…" : "Start tracking"}
+<div class={embedded ? "form" : "screen no-tabs form first"}>
+  <h1 class="serif {embedded ? 'h' : 'title'}">{embedded ? "Add a child" : "Welcome"}</h1>
+  {#if !embedded}
+    <p class="muted">Add a child to start tracking. You can add more later in Settings.</p>
+  {/if}
+  <label>
+    Name
+    <input type="text" bind:value={name} placeholder="First name" autocomplete="off" />
+  </label>
+  <label>
+    Date of birth
+    <input type="date" bind:value={dob} max={new Date().toISOString().slice(0, 10)} />
+  </label>
+  <div class="row">
+    {#if embedded}<button class="btn plain fixed" onclick={onDone}>Cancel</button>{/if}
+    <button class="btn solid" disabled={!name.trim() || !dob || saving} onclick={save}>
+      {saving ? "Saving…" : embedded ? "Add child" : "Start tracking"}
     </button>
   </div>
 </div>
 
 <style>
-  .wrap {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 100vh;
-    padding: 24px;
-  }
-  .card {
-    width: 100%;
+  .form {
     display: flex;
     flex-direction: column;
     gap: 14px;
   }
-  h1 {
-    margin: 0;
+  .first {
+    justify-content: center;
+    padding-top: 0;
   }
-  label {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: 0.9rem;
+  .first input {
+    background: var(--card);
   }
-  button {
-    width: 100%;
-    margin-top: 8px;
+  .h {
+    font-size: 22px;
+    font-weight: 560;
   }
-  button:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
+  .row {
+    margin-top: 4px;
   }
 </style>

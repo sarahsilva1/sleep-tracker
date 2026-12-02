@@ -632,6 +632,11 @@ export async function freezeContainer(id: string, at: string = nowIso()): Promis
   await db.containers.update(id, { location: "freezer", frozenAt: at, ...stamp() });
 }
 
+/** Undo for a freeze: back in the fridge as if it had never been frozen. */
+export async function unfreezeContainer(id: string): Promise<void> {
+  await db.containers.update(id, { location: "fridge", frozenAt: null, ...stamp() });
+}
+
 export async function setContainerDiscarded(id: string, discarded: boolean): Promise<void> {
   await db.containers.update(id, { status: discarded ? "discarded" : "stored", ...stamp() });
   if (!discarded) await recomputeContainer(id);

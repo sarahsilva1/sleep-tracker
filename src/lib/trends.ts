@@ -1,71 +1,60 @@
-import type { Child, SleepSession } from "./types";
-import { dayKeyForSession, isNightSession } from "./prediction";
-import { todayKey } from "./timeline";
+import { daysEndingAt } from "./days";
+import { summarizeDay } from "./events";
+import type { SleepSession, Feed, Diaper } from "./types";
 
 export interface DayStat {
-  dateKey: string;
-  totalMinutes: number; // naps + night combined
-  nightMinutes: number; // night only, sum of segments (not the outer span)
-  napCount: number;
+  key: string;
+  sleepHours: number; // sleep inside this day, midnight to midnight
+  sleepCount: number;
+  feedCount: number;
+  diaperCount: number;
+  /** Today: still in progress, so shown paler and left out of averages. */
+  partial: boolean;
+  /** Nothing at all was logged (for example, before tracking began): left out of averages. */
+  empty: boolean;
 }
 
-/** One entry per day, oldest first, ending today. A night's sleep is attributed to the day it started. */
-export function computeDailyStats(
+/** One entry per day, oldest first, ending on `lastKey`. */
+export function dailyStats(
   sessions: SleepSession[],
-  child: Child,
+  feeds: Feed[],
+  diapers: Diaper[],
+  lastKey: string,
   days: number,
-  now: Date = new Date(),
+  now: Date,
+  todayKey: string,
 ): DayStat[] {
-  const byDay = new Map<string, { total: number; night: number; napCount: number }>();
-
-  for (const s of sessions) {
-    if (s.deletedAt || s.excluded || !s.endTime) continue;
-    const minutes = (new Date(s.endTime).getTime() - new Date(s.startTime).getTime()) / 60000;
-    if (minutes <= 0) continue;
-
-    const key = dayKeyForSession(s, child);
-    const entry = byDay.get(key) ?? { total: 0, night: 0, napCount: 0 };
-    entry.total += minutes;
-    if (isNightSession(s, child)) {
-      entry.night += minutes;
-    } else {
-      entry.napCount += 1;
-    }
-    byDay.set(key, entry);
-  }
-
-  const result: DayStat[] = [];
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-    const key = todayKey(d);
-    const entry = byDay.get(key);
-    result.push({
-      dateKey: key,
-      totalMinutes: entry?.total ?? 0,
-      nightMinutes: entry?.night ?? 0,
-      napCount: entry?.napCount ?? 0,
-    });
-  }
-  return result;
+  return daysEndingAt(lastKey, days).map((key) => {
+    const s = summarizeDay(sessions, feeds, diapers, key, now);
+    return {
+      key,
+      sleepHours: s.sleepMinutes / 60,
+      sleepCount: s.sleepCount,
+      feedCount: s.feedCount,
+      diaperCount: s.wet + s.dirty,
+      partial: key >= todayKey,
+      empty: s.sleepMinutes === 0 && s.feedCount === 0 && s.wet + s.dirty === 0,
+    };
+  });
 }
 
-export interface TrendSummary {
-  avgTotalHours: number | null;
-  avgNightHours: number | null;
-  avgNapsPerDay: number | null;
-  daysWithData: number;
+export interface Averages {
+  fullDays: number;
+  sleepHours: number;
+  sleepCount: number;
+  feedCount: number;
+  diaperCount: number;
 }
 
-export function summarize(stats: DayStat[]): TrendSummary {
-  const withData = stats.filter((s) => s.totalMinutes > 0);
-  if (withData.length === 0) {
-    return { avgTotalHours: null, avgNightHours: null, avgNapsPerDay: null, daysWithData: 0 };
-  }
-  const avgTotalHours = withData.reduce((sum, s) => sum + s.totalMinutes / 60, 0) / withData.length;
-  const nightsWithData = withData.filter((s) => s.nightMinutes > 0);
-  const avgNightHours = nightsWithData.length
-    ? nightsWithData.reduce((sum, s) => sum + s.nightMinutes / 60, 0) / nightsWithData.length
-    : null;
-  const avgNapsPerDay = withData.reduce((sum, s) => sum + s.napCount, 0) / withData.length;
-  return { avgTotalHours, avgNightHours, avgNapsPerDay, daysWithData: withData.length };
+/** Averages over complete days that have something logged. */
+export function averages(stats: DayStat[]): Averages {
+  const full = stats.filter((s) => !s.partial && !s.empty);
+  const mean = (pick: (s: DayStat) => number) => (full.length ? full.reduce((sum, s) => sum + pick(s), 0) / full.length : 0);
+  return {
+    fullDays: full.length,
+    sleepHours: mean((s) => s.sleepHours),
+    sleepCount: mean((s) => s.sleepCount),
+    feedCount: mean((s) => s.feedCount),
+    diaperCount: mean((s) => s.diaperCount),
+  };
 }

@@ -1,5 +1,7 @@
 <script lang="ts">
+  import Sheet from "./Sheet.svelte";
   import { appState } from "./appState.svelte";
+  import { requestSync } from "./sync";
   import { importHuckleberryCsv, type HuckleberryImportResult } from "./huckleberryImport";
 
   let { onDone }: { onDone: () => void } = $props();
@@ -34,6 +36,7 @@
     try {
       result = await importHuckleberryCsv(fileText, { childId, timeZone });
       await appState.loadSessions(childId);
+      requestSync();
     } catch (e: any) {
       error = e?.message ?? "Import failed.";
     }
@@ -41,26 +44,24 @@
   }
 </script>
 
-<div class="sheet">
-  <div class="card">
-    <h2>Import from Huckleberry</h2>
+<Sheet onClose={onDone}>
+  <div class="form">
+    <h2 class="serif h">Import from Huckleberry</h2>
     <p class="muted small">
-      One-time import of a Huckleberry CSV export. Run once per child — the file covers a single child, so there's no
-      way to tell them apart automatically.
+      One-time import of a Huckleberry CSV export. Run it once per child: the file covers a single child, so there's
+      no way to tell them apart automatically. Only sleep is imported.
     </p>
 
     {#if result}
-      <div class="summary">
-        <p>Imported {result.imported} of {result.totalRows} rows.</p>
-        <ul class="muted small">
-          <li>{result.nonSleepIgnored} non-sleep rows ignored</li>
-          <li>{result.duplicatesSkipped} exact duplicates skipped</li>
-          <li>{result.overlapsSkipped} overlapping sessions skipped (review and re-add manually if needed)</li>
-          <li>{result.missingEndSkipped} rows skipped for missing/invalid times</li>
-          <li>{result.notesImported} day notes imported</li>
-        </ul>
-      </div>
-      <button class="btn-primary" onclick={onDone}>Done</button>
+      <p>Imported {result.imported} of {result.totalRows} rows.</p>
+      <ul class="muted small">
+        <li>{result.nonSleepIgnored} non-sleep rows ignored</li>
+        <li>{result.duplicatesSkipped} exact duplicates skipped</li>
+        <li>{result.overlapsSkipped} overlapping sleeps skipped (add them by hand if needed)</li>
+        <li>{result.missingEndSkipped} rows skipped for missing or invalid times</li>
+        <li>{result.notesImported} day notes imported</li>
+      </ul>
+      <div class="row"><button class="btn solid" onclick={onDone}>Done</button></div>
     {:else}
       <label>
         Child
@@ -79,10 +80,6 @@
           {/each}
         </select>
       </label>
-      <p class="muted small">
-        Sessions originally recorded in a different timezone (e.g. while travelling) will be reinterpreted as this
-        one.
-      </p>
 
       <label>
         CSV file
@@ -90,69 +87,33 @@
       </label>
       {#if fileName}<p class="muted small">Selected: {fileName}</p>{/if}
 
-      {#if error}<p class="error">{error}</p>{/if}
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-      <div class="actions">
-        <button class="btn-secondary" onclick={onDone}>Cancel</button>
-        <button class="btn-primary" disabled={!fileText || !childId || running} onclick={run}>
+      <div class="row">
+        <button class="btn plain fixed" onclick={onDone}>Cancel</button>
+        <button class="btn solid" disabled={!fileText || !childId || running} onclick={run}>
           {running ? "Importing…" : "Import"}
         </button>
       </div>
     {/if}
   </div>
-</div>
+</Sheet>
 
 <style>
-  .sheet {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.5);
-    display: flex;
-    align-items: flex-end;
-    z-index: 10;
-  }
-  .card {
-    width: 100%;
-    max-width: 480px;
-    margin: 0 auto;
-    border-radius: 20px 20px 0 0;
+  .form {
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    max-height: 85vh;
-    overflow-y: auto;
+    gap: 12px;
   }
-  h2 {
+  .h {
+    font-size: 22px;
+    font-weight: 560;
+  }
+  ul {
     margin: 0;
-  }
-  label {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: 0.9rem;
-  }
-  select,
-  input[type="file"] {
-    background: var(--surface-2);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 9px;
-    padding: 10px 12px;
-  }
-  .actions {
-    display: flex;
-    gap: 10px;
-  }
-  .actions button {
-    flex: 1;
-  }
-  .error {
-    color: var(--danger);
-    font-size: 0.85rem;
-    margin: 0;
-  }
-  .summary ul {
-    margin: 8px 0 0;
     padding-left: 18px;
+  }
+  .row {
+    margin-top: 4px;
   }
 </style>
