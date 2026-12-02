@@ -12,6 +12,7 @@
     listChildren,
     createCaregiver,
     updateCaregiver,
+    findCaregiverByName,
     removeCaregiver,
     setDeviceCaregiverId,
     updateFamilySettings,
@@ -128,8 +129,13 @@
   let renamingId = $state<string | null>(null);
   let renameValue = $state("");
 
+  let caregiverError = $state("");
+
   async function addCaregiver() {
     if (!newCaregiverName.trim()) return;
+    const taken = await findCaregiverByName(newCaregiverName);
+    if (taken) return void (caregiverError = `There is already a caregiver called ${taken.firstName}.`);
+    caregiverError = "";
     await createCaregiver(newCaregiverName.trim());
     newCaregiverName = "";
     await appState.loadCaregivers();
@@ -143,7 +149,12 @@
 
   async function saveRename() {
     if (!renamingId || !renameValue.trim()) return;
-    await updateCaregiver(renamingId, { firstName: renameValue.trim() });
+    try {
+      await updateCaregiver(renamingId, { firstName: renameValue.trim() });
+    } catch (e: any) {
+      return void (caregiverError = e?.message ?? "That name can't be used.");
+    }
+    caregiverError = "";
     renamingId = null;
     await appState.loadCaregivers();
     requestSync();
@@ -206,7 +217,7 @@
   const syncNow = () => run(() => fullSync(), "Sync failed.");
 
   function disconnectSync() {
-    if (!confirm("Stop syncing this phone? Its entries stay, but it will no longer share with other phones.")) return;
+    if (!confirm("Stop syncing this device? Its entries stay, but it will no longer share with other devices.")) return;
     leaveFamily();
     joined = false;
     generatedCode = "";
@@ -313,7 +324,7 @@
         </div>
       {:else}
         <div class="set">
-          <div>{c.firstName}{#if c.id === appState.deviceCaregiverId}<small>This phone</small>{/if}</div>
+          <div>{c.firstName}{#if c.id === appState.deviceCaregiverId}<small>This device</small>{/if}</div>
           <div class="acts">
             {#if c.id !== appState.deviceCaregiverId}
               <button class="btn plain sm" onclick={() => switchTo(c.id)}>Use</button>
@@ -333,35 +344,36 @@
       </div>
     {/if}
   </div>
+  {#if caregiverError}<p class="error" role="alert">{caregiverError}</p>{/if}
 
   <div class="sec"><h2 class="serif">Sync</h2>{#if joined}<span>{lastSyncText}</span>{/if}</div>
   {#if !syncConfigured}
-    <p class="hint">Sync isn't set up in this build. Everything is kept on this phone.</p>
+    <p class="hint">Sync isn't set up in this build. Everything is kept on this device.</p>
   {:else if joined}
     {#if syncState.needsDbUpdate}
       <div class="banner" role="status">
         <span class="bang">!</span>
-        <div class="x">The cloud database needs an update<small>Feeds, diapers and milk are waiting on this phone until it is run.</small></div>
+        <div class="x">The cloud database needs an update<small>Feeds, diapers and milk are waiting on this device until it is run.</small></div>
       </div>
     {/if}
     {#if generatedCode}
       <div class="code">
         <div class="serif">{generatedCode}</div>
-        <p class="hint">Enter this on the other phone under Settings, Sync. It works once and expires in 30 minutes.</p>
+        <p class="hint">Enter this on the other device: on its first screen, or under Settings, Sync. It works once and expires in 30 minutes.</p>
       </div>
     {/if}
     <div class="row first">
       <button class="btn" disabled={syncBusy || syncState.syncing} onclick={syncNow}>Sync now</button>
-      <button class="btn" disabled={syncBusy} onclick={anotherCode}>Add a phone</button>
+      <button class="btn" disabled={syncBusy} onclick={anotherCode}>Add a device</button>
     </div>
-    <div class="links"><button class="link" onclick={disconnectSync}>Stop syncing this phone</button></div>
+    <div class="links"><button class="link" onclick={disconnectSync}>Stop syncing this device</button></div>
   {:else}
     <div class="row first"><button class="btn" disabled={syncBusy} onclick={createSync}>Create a sync code</button></div>
     <div class="join">
-      <input type="text" placeholder="XXXX-XXXX" aria-label="Sync code from the other phone" autocapitalize="characters" bind:value={joinCode} />
+      <input type="text" placeholder="XXXX-XXXX" aria-label="Sync code from the other device" autocapitalize="characters" bind:value={joinCode} />
       <button class="btn plain sm" disabled={syncBusy || !joinCode.trim()} onclick={joinSync}>Join</button>
     </div>
-    <p class="hint">Create a code on the first phone, then join with it on the second.</p>
+    <p class="hint">Create a code on the first device, then join with it on the second.</p>
   {/if}
   {#if syncError}<p class="error" role="alert">{syncError}</p>{/if}
 </div>

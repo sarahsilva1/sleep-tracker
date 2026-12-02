@@ -25,7 +25,7 @@
 
 <div class="screen no-tabs welcome">
   <h1 class="title serif">Who's this?</h1>
-  <p class="muted">So entries show who logged them. This phone remembers your choice.</p>
+  <p class="muted">So entries show who logged them. This device remembers your choice.</p>
 
   {#if appState.caregivers.length > 0}
     <div class="people">

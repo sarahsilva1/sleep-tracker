@@ -18,7 +18,7 @@
 {#if stale}
   <div class="banner" role="status">
     <span class="bang">!</span>
-    <div class="x">{since}<small>Entries are safe on this phone.</small></div>
+    <div class="x">{since}<small>Entries are safe on this device.</small></div>
     <button class="go" onclick={() => fullSync().catch(() => {})}>Retry</button>
   </div>
 {/if}

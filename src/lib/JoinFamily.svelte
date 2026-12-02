@@ -39,12 +39,12 @@
   <div class="join">
     {#if open}
       <label>
-        Sync code from the other phone
+        Sync code from the other device
         <input type="text" placeholder="XXXX-XXXX" autocapitalize="characters" autocomplete="off" bind:value={code} />
       </label>
       <button class="btn" disabled={!code.trim() || busy} onclick={join}>{busy ? "Joining…" : "Join"}</button>
       <p class="hint">
-        Get it on the phone that already has your family: Settings, Sync, then "Create a sync code" (or "Add a phone"
+        Get it on the device that already has your family: Settings, Sync, then "Create a sync code" (or "Add a device"
         if it is already syncing). A code works once and lasts 30 minutes.
       </p>
     {:else}

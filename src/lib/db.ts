@@ -195,10 +195,61 @@ export function clearDeviceCaregiverId(): void {
 
 export const MAX_CAREGIVERS = 4;
 
+/** Names are compared ignoring case and stray spaces: "sarah " and "Sarah" are the same person. */
+export function normalizeName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+}
+
+/** The active caregiver with this name, if there is one. */
+export async function findCaregiverByName(name: string, exceptId?: string): Promise<Caregiver | undefined> {
+  const wanted = normalizeName(name);
+  return (await db.caregivers.toArray()).find(
+    (c) => !c.deletedAt && c.id !== exceptId && normalizeName(c.firstName) === wanted,
+  );
+}
+
+/** Caregiver names are unique: asking for a name that is already in use returns that caregiver. */
 export async function createCaregiver(firstName: string, avatar: string | null = null): Promise<Caregiver> {
-  const caregiver: Caregiver = { id: newId(), firstName, avatar, deletedAt: null, ...created() };
+  const existing = await findCaregiverByName(firstName);
+  if (existing) return existing;
+  const caregiver: Caregiver = { id: newId(), firstName: firstName.trim(), avatar, deletedAt: null, ...created() };
   await db.caregivers.put(caregiver);
   return caregiver;
+}
+
+/**
+ * Two phones can each add the same name before they are joined. When that
+ * happens the earliest one is kept and the others are marked removed
+ * (their past entries keep the name). If this phone was using one of the
+ * removed ones, it switches to the one that was kept. Returns true if
+ * anything changed.
+ */
+export async function mergeDuplicateCaregivers(): Promise<boolean> {
+  const all = await db.caregivers.toArray();
+  const groups = new Map<string, Caregiver[]>();
+  for (const c of all.filter((c) => !c.deletedAt)) {
+    const key = normalizeName(c.firstName);
+    groups.set(key, [...(groups.get(key) ?? []), c]);
+  }
+  let changed = false;
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    // Every phone picks the same keeper, so they all end up agreeing.
+    group.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    const [keeper, ...extras] = group;
+    for (const extra of extras) {
+      await db.caregivers.update(extra.id, { deletedAt: nowIso(), ...stamp() });
+      if (getDeviceCaregiverId() === extra.id) setDeviceCaregiverId(keeper.id);
+      changed = true;
+    }
+  }
+  // This phone's caregiver may have been merged away on another phone: follow the name to its keeper.
+  const mine = all.find((c) => c.id === getDeviceCaregiverId());
+  if (mine?.deletedAt) {
+    const keeper = await findCaregiverByName(mine.firstName);
+    if (keeper) setDeviceCaregiverId(keeper.id);
+  }
+  return changed;
 }
 
 /** Active caregivers by default; pass true to include removed ones (for naming old entries). */
@@ -211,6 +262,11 @@ export async function updateCaregiver(
   id: string,
   patch: Partial<Pick<Caregiver, "firstName" | "avatar">>,
 ): Promise<void> {
+  if (patch.firstName !== undefined) {
+    const taken = await findCaregiverByName(patch.firstName, id);
+    if (taken) throw new Error(`There is already a caregiver called ${taken.firstName}.`);
+    patch = { ...patch, firstName: patch.firstName.trim() };
+  }
   await db.caregivers.update(id, { ...patch, ...stamp() });
 }
 

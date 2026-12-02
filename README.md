@@ -115,7 +115,7 @@ All timestamps are stored in UTC and shown in the phone's timezone.
 ## Sync pairing hardening
 
 Setup codes expire after 30 minutes and can only be redeemed once; an
-already-joined device can mint additional codes (Settings → Sync → "Add a phone") to pair a 3rd/4th caregiver without creating a second family.
+already-joined device can mint additional codes (Settings → Sync → "Add a device") to pair a 3rd/4th caregiver without creating a second family.
 Redemption is rate-limited server-side (10 attempts / 15 min per device).
 If every device ever loses its local session simultaneously, the family
 becomes unreachable — there's no recovery code — so treat the Export button

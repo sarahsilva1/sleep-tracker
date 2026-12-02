@@ -7,6 +7,7 @@ import {
   listContainers,
   getFamilySettings,
   getDeviceCaregiverId,
+  mergeDuplicateCaregivers,
 } from "./db";
 import { requestSync } from "./sync";
 import { DEFAULT_FAMILY_SETTINGS } from "./types";
@@ -44,6 +45,8 @@ class AppState {
   }
 
   async loadCaregivers() {
+    // Names are unique: fold together any duplicates that arrived from another phone.
+    if (await mergeDuplicateCaregivers()) requestSync();
     this.allCaregivers = await listCaregivers(true);
     this.caregivers = this.allCaregivers.filter((c) => !c.deletedAt);
     this.deviceCaregiverId = getDeviceCaregiverId();
