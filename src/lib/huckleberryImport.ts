@@ -1,4 +1,4 @@
-import { db, newId, nowIso, updateChild } from "./db";
+import { db, newId, nowIso, updateChild, addPump } from "./db";
 import { dayKey } from "./days";
 import type { SleepSession, Feed, Diaper, Side } from "./types";
 
@@ -73,6 +73,8 @@ export function wallTimeToUtc(dateStr: string, timeStr: string, timeZone: string
 export interface HuckleberryImportOptions {
   childId: string;
   timeZone: string;
+  /** Add each pumping row to the milk stash as a numbered bag in the freezer. */
+  importPumps?: boolean;
 }
 
 export interface HuckleberryImportResult {
@@ -80,6 +82,8 @@ export interface HuckleberryImportResult {
   sleepsImported: number;
   feedsImported: number;
   diapersImported: number;
+  /** Bag numbers given to imported pumps, oldest first, so they can be written on the bags. */
+  pumpNumbers: number[];
   notesImported: number;
   /** Rows that match an entry already in the app (for example from an earlier run of the same file). */
   alreadyImported: number;
@@ -119,8 +123,9 @@ function parseAmountOz(value: string): number | null {
  * newer exports are ignored. It is safe to run on the same file twice:
  * anything already in the app is skipped.
  *
- * Pumping rows are deliberately left out, since each one would add an old,
- * long-expired bag to the milk stash.
+ * Pumping rows are optional. The export doesn't say where the milk went, and
+ * anything old enough to be in an export is past its fridge time, so an
+ * imported pump becomes a bag in the freezer, dated from when it was pumped.
  */
 export async function importHuckleberryCsv(
   csvText: string,
@@ -148,6 +153,7 @@ export async function importHuckleberryCsv(
     sleepsImported: 0,
     feedsImported: 0,
     diapersImported: 0,
+    pumpNumbers: [],
     notesImported: 0,
     alreadyImported: 0,
     overlapsSkipped: 0,
@@ -176,6 +182,10 @@ export async function importHuckleberryCsv(
   const feedKeys = new Set(existingFeeds.filter((f) => !f.deletedAt).map((f) => `${f.kind}|${minute(f.startTime)}`));
   const diaperKeys = new Set(existingDiapers.filter((d) => !d.deletedAt).map((d) => `${d.kind}|${minute(d.time)}`));
 
+  const pumpKeys = new Set(
+    (await db.containers.toArray()).filter((c) => !c.deletedAt).map((c) => minute(c.pumpedAt)),
+  );
+  const pumps: { at: Date; ounces: number }[] = [];
   const sleeps: { start: Date; end: Date; notes: string }[] = [];
   const feeds: Feed[] = [];
   const diapers: Diaper[] = [];
@@ -311,6 +321,21 @@ export async function importHuckleberryCsv(
       }
       diaperKeys.add(key);
       diapers.push(diaper);
+    } else if (kind === "pump" && options.importPumps) {
+      // One amount, or one per side: either way it went into the stash as a single bag.
+      const ounces = (parseAmountOz(startCondition) ?? 0) + (parseAmountOz(endCondition) ?? 0);
+      const at = end && start && end > start ? end : start;
+      if (!at || ounces <= 0) {
+        result.unreadable++;
+        continue;
+      }
+      const key = minute(at.toISOString());
+      if (pumpKeys.has(key)) {
+        result.alreadyImported++;
+        continue;
+      }
+      pumpKeys.add(key);
+      pumps.push({ at, ounces: Math.round(ounces * 100) / 100 });
     } else {
       const label = type || "Blank";
       result.otherKinds[label] = (result.otherKinds[label] ?? 0) + 1;
@@ -368,6 +393,12 @@ export async function importHuckleberryCsv(
   result.feedsImported = feeds.length;
   await db.diapers.bulkPut(diapers);
   result.diapersImported = diapers.length;
+
+  pumps.sort((a, b) => a.at.getTime() - b.at.getTime());
+  for (const pump of pumps) {
+    const [bag] = await addPump(pump.ounces, 1, "freezer", null, pump.at.toISOString());
+    result.pumpNumbers.push(bag.number);
+  }
 
   // Make sure what was just imported is visible for this child.
   const show: { trackFeeds?: boolean; trackDiapers?: boolean } = {};

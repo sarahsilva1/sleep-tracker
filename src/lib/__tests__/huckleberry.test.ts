@@ -15,7 +15,7 @@ const CSV = `"Type","Start","End","Duration","Start Condition","Start Location",
 "Diaper","2026-11-02 17:55",,,,,"Poo",,
 "Diaper","2026-11-02 09:10",,,,,"Both, pee:medium poo:large",,
 "Diaper","2026-11-02 07:00",,,,,"Dry",,
-"Pump","2026-11-03 13:13",,,"100ml",,,,
+"Pump","2026-11-03 13:13","2026-11-03 13:29","00:16","100ml",,,,
 "Growth","2026-11-01 09:00",,,"8lb",,,,
 `;
 
@@ -61,9 +61,33 @@ it("imports sleeps, nursing, bottles and diapers from a Huckleberry export", asy
   const diapers = (await db.diapers.toArray()).sort((a, b) => a.time.localeCompare(b.time));
   expect(diapers.map((d) => d.kind)).toEqual(["dirty", "dirty", "wet"]); // "Both" counts as dirty
 
-  // Nothing was added to the milk stash, and every new row is queued for sync.
+  // Pumps are left out unless asked for, and every new row is queued for sync.
   expect(await db.containers.count()).toBe(0);
   expect(feeds.every((f) => f.dirty === 1)).toBe(true);
+});
+
+it("adds pumped milk to the freezer as numbered bags when asked", async () => {
+  const child = await createChild("Baby", "2026-10-20");
+  const options = { childId: child.id, timeZone: "UTC", importPumps: true };
+  const result = await importHuckleberryCsv(CSV, options);
+
+  expect(result.pumpNumbers).toEqual([1]);
+  expect(result.otherKinds).toEqual({ Growth: 1 });
+  const [bag] = await db.containers.toArray();
+  expect(bag).toMatchObject({
+    number: 1,
+    originalOz: 3.38, // 100 ml
+    amountOz: 3.38,
+    location: "freezer",
+    status: "stored",
+    pumpedAt: "2026-11-03T13:29:00.000Z", // when the pumping session ended
+    frozenAt: "2026-11-03T13:29:00.000Z",
+  });
+
+  // Running the file again doesn't add a second bag.
+  const again = await importHuckleberryCsv(CSV, options);
+  expect(again.pumpNumbers).toEqual([]);
+  expect(await db.containers.count()).toBe(1);
 });
 
 it("can be run again on the same file without adding anything twice", async () => {
