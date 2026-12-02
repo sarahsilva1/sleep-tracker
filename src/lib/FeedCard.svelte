@@ -14,7 +14,8 @@
     nursingSeconds,
     db,
   } from "./db";
-  import { agoText, formatClock, formatTime, minutesLabel, toLocalInput, fromLocalInput } from "./format";
+  import TimeChip from "./TimeChip.svelte";
+  import { agoText, formatClock, formatTime, minutesLabel } from "./format";
   import { feedTitle } from "./describe";
   import type { Feed, Side } from "./types";
 
@@ -120,12 +121,18 @@
     if (feed) ui.open({ type: "editFeed", feed });
   }
 
-  async function endedEarlier(e: Event) {
-    const raw = (e.target as HTMLInputElement).value;
-    if (!raw || !running || !child) return;
-    const end = new Date(fromLocalInput(raw));
-    const start = new Date(running.startTime);
-    if (end <= start || end > new Date()) return;
+  // "It ended earlier": pick the real end time, then save.
+  let pickingEnd = $state(false);
+  let endAt = $state(new Date().toISOString());
+  let endError = $state("");
+
+  async function endedEarlier() {
+    if (!running || !child) return;
+    const end = new Date(endAt);
+    if (end <= new Date(running.startTime)) return void (endError = "That is before the feed started.");
+    if (end > new Date()) return void (endError = "That time is in the future.");
+    endError = "";
+    pickingEnd = false;
     await finishNursing(running.id, end.toISOString());
     await appState.changed(child.id);
   }
@@ -180,17 +187,16 @@
           <div class="nt">Still nursing? This timer started at {formatTime(running.startTime)}.</div>
           <div class="nchips">
             <button class="nchip" onclick={() => (snoozedUntil = Date.now() + SNOOZE_MS)}>Still nursing</button>
-            <span class="nchip pick">
-              It ended earlier
-              <input
-                type="datetime-local"
-                aria-label="When the feed ended"
-                min={toLocalInput(running.startTime)}
-                max={toLocalInput(clock.now)}
-                onchange={endedEarlier}
-              />
-            </span>
+            <button class="nchip" onclick={() => (pickingEnd = true)}>It ended earlier</button>
           </div>
+          {#if pickingEnd}
+            <div class="endrow">
+              <span>Ended at</span>
+              <TimeChip value={endAt} label="When the feed ended" onChange={(v) => (endAt = v)} />
+              <button class="nchip end" onclick={endedEarlier}>Save</button>
+            </div>
+            {#if endError}<p class="error" role="alert">{endError}</p>{/if}
+          {/if}
         </div>
       {:else}
         <p class="hint">
@@ -264,15 +270,15 @@
   .row.tight {
     margin-top: 8px;
   }
-  .pick {
-    position: relative;
+  .endrow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    font-size: 14px;
+    color: var(--muted);
   }
-  .pick input {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    opacity: 0;
-    padding: 0;
+  .error {
+    margin-top: 8px;
   }
 </style>

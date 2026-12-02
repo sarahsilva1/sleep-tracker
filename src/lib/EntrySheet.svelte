@@ -215,21 +215,21 @@
 
   {#if kind === "sleep"}
     <div class="set">
-      <div>Fell asleep</div>
-      <TimeChip value={sleepStart} label="Fell asleep" contextDay={dateKey} onChange={(v) => (sleepStart = v)} />
+      <div>Start</div>
+      <TimeChip value={sleepStart} label="Start" withDate onChange={(v) => (sleepStart = v)} />
     </div>
     <div class="set">
-      <div>Woke up</div>
+      <div>End</div>
       {#if stillAsleep}
         <span class="v">Still asleep</span>
       {:else}
-        <TimeChip value={sleepEnd} label="Woke up" contextDay={dateKey} onChange={(v) => (sleepEnd = v)} />
+        <TimeChip value={sleepEnd} label="End" withDate onChange={(v) => (sleepEnd = v)} />
       {/if}
     </div>
   {:else if kind === "nursing"}
     <div class="set">
       <div>Started</div>
-      <TimeChip value={feedStart} label="Started" contextDay={dateKey} onChange={(v) => (feedStart = v)} />
+      <TimeChip value={feedStart} label="Started" withDate onChange={(v) => (feedStart = v)} />
     </div>
     {#if nursingRunning}
       <div class="set"><div>Sides</div><span class="v">Timer still running</span></div>
@@ -246,7 +246,7 @@
   {:else if kind === "bottle"}
     <div class="set">
       <div>Time</div>
-      <TimeChip value={feedStart} label="Time" contextDay={dateKey} onChange={(v) => (feedStart = v)} />
+      <TimeChip value={feedStart} label="Time" withDate onChange={(v) => (feedStart = v)} />
     </div>
     <div class="lab">Amount drunk</div>
     <Stepper
@@ -262,7 +262,7 @@
   {:else if kind === "diaper"}
     <div class="set">
       <div>Time</div>
-      <TimeChip value={diaperTime} label="Time" contextDay={dateKey} onChange={(v) => (diaperTime = v)} />
+      <TimeChip value={diaperTime} label="Time" withDate onChange={(v) => (diaperTime = v)} />
     </div>
     <div class="seg kindseg">
       <button aria-pressed={diaperKind === "wet"} onclick={() => (diaperKind = "wet")}>Wet</button>

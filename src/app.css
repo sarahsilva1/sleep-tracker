@@ -290,33 +290,36 @@ svg.i {
   background: var(--exp-b);
   color: var(--exp-t);
 }
-.timechip {
+/* Time and date fields: the browser's own controls, dressed as chips. */
+.when {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+/* The label beside a time field stays on one line; on a very narrow screen the fields wrap instead. */
+.set > div:first-child:has(+ .when) {
+  white-space: nowrap;
+}
+/* "span.when" keeps this ahead of the plainer input style used in settings rows. */
+span.when input.tin {
+  -webkit-appearance: none;
+  appearance: none;
+  width: auto;
+  max-width: none;
+  min-width: 0;
   height: 36px;
   padding: 0 12px;
   border-radius: 18px;
   background: var(--chip);
+  color: var(--ink);
   font-size: 15px;
   font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  position: relative;
-  white-space: nowrap;
+  text-align: left;
+  line-height: 36px;
 }
-.timechip svg.i {
-  width: 16px;
-  height: 16px;
-}
-/* The real date/time control sits invisibly over the chip, so tapping opens the phone's own picker. */
-.timechip input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  border: 0;
-  padding: 0;
-  margin: 0;
+input.tin::-webkit-date-and-time-value {
+  text-align: left;
 }
 
 /* --- Cards --- */

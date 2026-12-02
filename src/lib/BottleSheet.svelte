@@ -110,7 +110,7 @@
   <div class="stitle">
     <div class="badge feed"><Icon name="bottle" /></div>
     <div class="serif name">Bottle{child ? ` for ${child.name}` : ""}</div>
-    <TimeChip value={time} onChange={(v) => (time = v)} />
+    <TimeChip value={time} label="Time of the bottle" onChange={(v) => (time = v)} />
   </div>
 
   {#if feeders.length > 1}
@@ -197,7 +197,8 @@
   .stitle {
     display: flex;
     align-items: center;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 8px 12px;
     margin-bottom: 14px;
   }
   .stitle .badge {

@@ -34,7 +34,7 @@
   <div class="stitle milk">
     <div class="badge"><Icon name="bag" /></div>
     <div class="serif name">Pump</div>
-    <TimeChip value={time} onChange={(v) => (time = v)} />
+    <TimeChip value={time} label="Time of the pump" onChange={(v) => (time = v)} />
   </div>
 
   <div class="lab first">Amount</div>
@@ -67,7 +67,8 @@
   .stitle {
     display: flex;
     align-items: center;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 8px 12px;
     margin-bottom: 6px;
   }
   .stitle .badge {
