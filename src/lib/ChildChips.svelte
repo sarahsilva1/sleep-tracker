@@ -6,7 +6,8 @@
   }
 </script>
 
-{#if appState.children.length > 1}
+<!-- Always shown, even for one child, so it is clear whose entries these are. -->
+{#if appState.children.length > 0}
   <div class="kids" role="tablist" aria-label="Child">
     {#each appState.children as child (child.id)}
       <button
