@@ -35,7 +35,7 @@
     error = "";
     try {
       result = await importHuckleberryCsv(fileText, { childId, timeZone });
-      await appState.loadSessions(childId);
+      await appState.loadChildren();
       requestSync();
     } catch (e: any) {
       error = e?.message ?? "Import failed.";
@@ -48,18 +48,28 @@
   <div class="form">
     <h2 class="serif h">Import from Huckleberry</h2>
     <p class="muted small">
-      One-time import of a Huckleberry CSV export. Run it once per child: the file covers a single child, so there's
-      no way to tell them apart automatically. Only sleep is imported.
+      Brings in sleeps, feeds and diapers from a Huckleberry CSV export. Run it once per child: the file covers a
+      single child, so there's no way to tell them apart automatically. Running the same file again is safe; anything
+      already here is skipped.
     </p>
 
     {#if result}
-      <p>Imported {result.imported} of {result.totalRows} rows.</p>
+      <p>
+        Imported {result.sleepsImported + result.feedsImported + result.diapersImported} of {result.totalRows} rows.
+      </p>
       <ul class="muted small">
-        <li>{result.nonSleepIgnored} non-sleep rows ignored</li>
-        <li>{result.duplicatesSkipped} exact duplicates skipped</li>
-        <li>{result.overlapsSkipped} overlapping sleeps skipped (add them by hand if needed)</li>
-        <li>{result.missingEndSkipped} rows skipped for missing or invalid times</li>
-        <li>{result.notesImported} day notes imported</li>
+        <li>{result.sleepsImported} sleeps, {result.feedsImported} feeds, {result.diapersImported} diapers added</li>
+        {#if result.alreadyImported > 0}<li>{result.alreadyImported} already here, skipped</li>{/if}
+        {#if result.overlapsSkipped > 0}
+          <li>{result.overlapsSkipped} overlapping sleeps skipped (add them by hand if needed)</li>
+        {/if}
+        {#if result.unreadable > 0}
+          <li>{result.unreadable} rows skipped: no usable time, or a dry or undescribed diaper</li>
+        {/if}
+        {#each Object.entries(result.otherKinds) as [kind, count] (kind)}
+          <li>{count} {kind} row{count === 1 ? "" : "s"} not imported{kind.toLowerCase() === "pump" ? " (they would fill the milk stash with old bags)" : ""}</li>
+        {/each}
+        {#if result.notesImported > 0}<li>{result.notesImported} day notes imported</li>{/if}
       </ul>
       <div class="row"><button class="btn solid" onclick={onDone}>Done</button></div>
     {:else}
