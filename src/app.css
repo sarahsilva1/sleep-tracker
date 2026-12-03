@@ -59,15 +59,16 @@
     --chip: #2c2724;
     --track: #4a433d;
 
-    --sleep-t: #232f27;
-    --sleep-m: #5f8a69;
-    --sleep-d: #a9cdb0;
+    /* Sleep leans to a warmer green and diapers to a clearer blue, so the two are easy to tell apart on dark. */
+    --sleep-t: #213522;
+    --sleep-m: #69a45f;
+    --sleep-d: #b4e0a4;
     --feed-t: #36271e;
     --feed-m: #b9764c;
     --feed-d: #f0b48c;
-    --diaper-t: #1f2c36;
-    --diaper-m: #5a89ab;
-    --diaper-d: #a3c8e2;
+    --diaper-t: #1a2944;
+    --diaper-m: #4c84cf;
+    --diaper-d: #9cc4fb;
     --milk-t: #30243a;
     --milk-m: #94699a;
     --milk-d: #d6b3d6;

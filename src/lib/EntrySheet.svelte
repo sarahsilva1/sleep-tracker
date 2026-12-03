@@ -92,7 +92,7 @@
   let tone = $derived(kind === "sleep" ? "sleep" : kind === "diaper" ? "diaper" : "feed");
 
   let title = $derived.by(() => {
-    if (!editing) return `Add to ${formatDayTitle(dateKey)}`;
+    if (!editing) return `Add to ${dateKey === dayKey() ? "today" : formatDayTitle(dateKey)}`;
     if (kind === "sleep") return "Edit sleep";
     if (kind === "nursing") return "Edit nursing";
     if (kind === "bottle") return "Edit bottle";

@@ -105,6 +105,7 @@
   // --- Timeline strip positions ---
   const pct = (iso: string) => fractionOfDay(new Date(iso), dateKey) * 100;
   const endPct = (iso: string | null) => fractionOfDay(iso ? new Date(iso) : clock.now, dateKey) * 100;
+  let nowPct = $derived(fractionOfDay(clock.now, dateKey) * 100);
 
   // --- Day note ---
   let noteText = $state("");
@@ -147,7 +148,7 @@
       <button class="ibtn" aria-label="Back to the week" onclick={onBack}><Icon name="left" /></button>
       <div class="dnav">
         <button aria-label="Previous day" onclick={() => onChangeDay(shiftDay(dateKey, -1))}><Icon name="left" /></button>
-        <h1 class="serif">{formatDayTitle(dateKey)}</h1>
+        <h1 class="serif">{isToday ? "Today" : formatDayTitle(dateKey)}</h1>
         <button aria-label="Next day" disabled={isToday} onclick={() => onChangeDay(shiftDay(dateKey, 1))}><Icon name="right" /></button>
       </div>
       <button class="ibtn" aria-label="Add an entry" onclick={() => ui.open({ type: "add", kind: "sleep", dateKey })}>
@@ -155,20 +156,47 @@
       </button>
     </div>
 
-    <div class="strip">
-      <div class="bar">
-        {#each sleeps as s (s.id)}
-          <span class="s" style="left:{pct(s.startTime)}%;width:{Math.max(endPct(s.endTime) - pct(s.startTime), 0.4)}%"></span>
-        {/each}
-        {#each feeds as f (f.id)}
-          <span class="f" style="left:{pct(f.startTime)}%;width:{Math.max(endPct(f.endTime) - pct(f.startTime), 1)}%"></span>
-        {/each}
-        {#each diapers as d (d.id)}
-          <span class="d" style="left:{pct(d.time)}%"></span>
-        {/each}
-        {#if isToday}<span class="n" style="left:{fractionOfDay(clock.now, dateKey) * 100}%"></span>{/if}
+    <!-- One lane per kind of entry, stacked, sharing one 24-hour scale. -->
+    <div class="strip" role="img" aria-label="Timeline of the day, midnight to midnight">
+      <div class="lane sleep">
+        <span class="lic"><Icon name="moon" /></span>
+        <div class="track">
+          {#each sleeps as s (s.id)}
+            <span class="blk" style="left:{pct(s.startTime)}%;width:{Math.max(endPct(s.endTime) - pct(s.startTime), 0.6)}%"></span>
+          {/each}
+          {#if isToday}<span class="now" style="left:{nowPct}%"></span>{/if}
+        </div>
       </div>
+      {#if child.trackFeeds}
+        <div class="lane feed">
+          <span class="lic"><Icon name="bottle" /></span>
+          <div class="track">
+            {#each feeds as f (f.id)}
+              <span
+                class="blk"
+                class:bottle={f.kind === "bottle"}
+                style="left:{pct(f.startTime)}%;width:{f.kind === 'bottle' ? 0 : endPct(f.endTime) - pct(f.startTime)}%"
+              ></span>
+            {/each}
+            {#if isToday}<span class="now" style="left:{nowPct}%"></span>{/if}
+          </div>
+        </div>
+      {/if}
+      {#if child.trackDiapers}
+        <div class="lane diaper">
+          <span class="lic"><Icon name="diaper" /></span>
+          <div class="track">
+            {#each diapers as d (d.id)}
+              <span class="dotmark" class:dirty={d.kind === "dirty"} style="left:{pct(d.time)}%"></span>
+            {/each}
+            {#if isToday}<span class="now" style="left:{nowPct}%"></span>{/if}
+          </div>
+        </div>
+      {/if}
       <div class="ticks"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>12 AM</span></div>
+      {#if child.trackDiapers && diapers.length > 0}
+        <div class="key"><span class="dotmark"></span>wet<span class="dotmark dirty"></span>dirty</div>
+      {/if}
     </div>
 
     <div class="pills">
@@ -279,44 +307,73 @@
   .strip {
     background: var(--card);
     border-radius: 18px;
-    padding: 18px 14px 8px;
+    padding: 14px 14px 10px 10px;
     margin: 14px 0 10px;
   }
-  .bar {
-    position: relative;
-    height: 22px;
-    border-radius: 7px;
-    background: var(--bg);
-    margin: 4px 0 8px;
+  .lane {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
   }
-  .bar .s {
+  .lic {
+    width: 22px;
+    display: grid;
+    place-items: center;
+    color: var(--d);
+    flex: none;
+  }
+  .lic :global(svg.i) {
+    width: 18px;
+    height: 18px;
+  }
+  .track {
+    position: relative;
+    flex: 1;
+    height: 28px;
+    border-radius: 8px;
+    /* Faint lines every six hours. */
+    background:
+      linear-gradient(to right, transparent calc(100% - 1px), var(--line) 0) 0 0 / 25% 100%,
+      var(--bg);
+    overflow: hidden;
+  }
+  .blk {
     position: absolute;
     top: 0;
     bottom: 0;
-    background: var(--sleep-m);
+    min-width: 3px;
+    background: var(--m);
     border-radius: 5px;
   }
-  .bar .f {
-    position: absolute;
-    top: -7px;
-    height: 5px;
-    background: var(--feed-d);
-    border-radius: 2px;
+  .feed .blk {
+    top: 4px;
+    bottom: 4px;
+    border-radius: 3px;
   }
-  .bar .d {
+  /* A bottle is a moment, drawn as a slim darker bar. */
+  .feed .blk.bottle {
+    background: var(--d);
+    margin-left: -1.5px;
+  }
+  .dotmark {
     position: absolute;
-    bottom: -7px;
-    height: 5px;
-    width: 4px;
-    margin-left: -2px;
+    top: 50%;
+    width: 9px;
+    height: 9px;
+    margin: -4.5px 0 0 -4.5px;
+    border-radius: 50%;
+    background: var(--diaper-m);
+  }
+  .dotmark.dirty {
     background: var(--diaper-d);
-    border-radius: 2px;
   }
-  .bar .n {
+  .now {
     position: absolute;
-    top: -4px;
-    bottom: -4px;
+    top: 0;
+    bottom: 0;
     width: 2px;
+    margin-left: -1px;
     background: var(--ink);
   }
   .ticks {
@@ -325,7 +382,21 @@
     font-size: 12px;
     font-weight: 600;
     color: var(--muted);
-    margin-top: 12px;
+    margin: 8px 0 0 30px;
+  }
+  .key {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    margin-top: 6px;
+  }
+  .key .dotmark {
+    position: static;
+    margin: 0 0 0 8px;
   }
   .pills {
     display: flex;
