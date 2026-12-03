@@ -10,8 +10,8 @@
   const TABS: { id: Tab; label: string; icon: IconName }[] = [
     { id: "today", label: "Today", icon: "home" },
     { id: "history", label: "History", icon: "cal" },
-    { id: "milk", label: "Milk", icon: "bag" },
     { id: "trends", label: "Trends", icon: "trend" },
+    { id: "milk", label: "Milk", icon: "bag" },
   ];
 </script>
 
