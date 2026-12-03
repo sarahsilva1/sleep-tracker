@@ -4,7 +4,6 @@
   import { clock } from "./clock.svelte";
   import { ui } from "./ui.svelte";
   import { fractionOfDay } from "./days";
-  import { onMount } from "svelte";
   import { compactRange, diaperTitle, feedTimeText, feedTitle, sidesText, sleepTimeText, sleepTitle } from "./describe";
   import { feedDurationSeconds } from "./db";
   import { formatDuration, formatTime, oz } from "./format";
@@ -79,11 +78,11 @@
     return sorted;
   }
 
-  // Today opens at the current time, since the latest entries are the ones wanted.
+  // The timeline never scrolls by itself. On today's (long) timeline a link jumps to the current time.
   let nowLine = $state<HTMLElement | null>(null);
-  onMount(() => {
-    if (isToday) nowLine?.scrollIntoView({ block: "center" });
-  });
+  function jumpToNow() {
+    nowLine?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
 
   let sleepBlocks = $derived(spread(
     sleeps.map((s): Block => {
@@ -156,6 +155,9 @@
 {/snippet}
 
 <div class="tl">
+  {#if isToday}
+    <button class="link jump" onclick={jumpToNow}>Jump to now</button>
+  {/if}
   <div class="heads">
     <span class="h sleep wide"><Icon name="moon" />Sleep</span>
     {#if showFeeds}<span class="h feed wide"><Icon name="bottle" />Feeds</span>{/if}
@@ -185,6 +187,10 @@
     border-radius: 20px;
     padding: 12px 10px 16px 8px;
     --gutter: 46px;
+  }
+  .jump {
+    display: block;
+    margin: 0 4px 10px auto;
   }
   .heads,
   .lanes {

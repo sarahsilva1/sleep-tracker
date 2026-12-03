@@ -29,7 +29,7 @@
       <div class="dot {tone}"><Icon name={icon} /></div>
       <div class="ct">
         <h2 class="thead serif">{head}</h2>
-        <div class="cdetail">{sub}</div>
+        {#if sub}<div class="cdetail">{sub}</div>{/if}
       </div>
     </div>
     <div class="bars" class:month={span === 30} role="img" aria-label="{head}, by day">
@@ -57,13 +57,14 @@
     </div>
   </div>
   <ChildChips />
+  <p class="basis">{avg.fullDays ? `Daily averages over the ${basis}` : "No full days yet. Averages appear after the first complete day."}</p>
 
   {#if child}
     {@render card(
       "sleep",
       "moon",
       avg.fullDays ? `${formatDuration(avg.sleepHours * 60)} of sleep a day` : "Sleep",
-      avg.fullDays ? `In ${plural(Math.round(avg.sleepCount), "sleep")} · ${basis}` : basis,
+      avg.fullDays ? `In ${plural(Math.round(avg.sleepCount), "sleep")}` : "",
       (s) => s.sleepHours,
       (n) => `${n.toFixed(1)}h`,
     )}
@@ -72,7 +73,7 @@
         "feed",
         "bottle",
         avg.fullDays ? `${plural(Math.round(avg.feedCount), "feed")} a day` : "Feeds",
-        avg.fullDays ? `Average of the ${basis}` : basis,
+        "",
         (s) => s.feedCount,
         (n) => String(n),
       )}
@@ -82,7 +83,7 @@
         "diaper",
         "diaper",
         avg.fullDays ? `${plural(Math.round(avg.diaperCount), "diaper")} a day` : "Diapers",
-        avg.fullDays ? `Average of the ${basis}` : basis,
+        "",
         (s) => s.diaperCount,
         (n) => String(n),
       )}
@@ -92,6 +93,11 @@
 </div>
 
 <style>
+  .basis {
+    font-size: 15px;
+    color: var(--muted);
+    margin: -4px 2px 12px;
+  }
   .seg.small {
     width: 150px;
     height: 38px;

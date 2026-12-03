@@ -7,3 +7,9 @@ export function timeAwareGreeting(name: string, now: Date = new Date()): string 
   else part = "evening";
   return `Good ${part}, ${name}`;
 }
+
+/** A sun with the morning and afternoon greetings, a dark moon with the evening one. */
+export function greetingEmoji(now: Date = new Date()): string {
+  const hour = now.getHours();
+  return hour >= 5 && hour < 17 ? "\u{1F31E}" : "\u{1F31A}";
+}
