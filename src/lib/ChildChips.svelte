@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import { appState } from "./appState.svelte";
 
   function asleep(childId: string): boolean {
@@ -18,7 +19,7 @@
         onclick={() => appState.selectChild(child.id)}
       >
         {child.name}
-        {#if asleep(child.id)}<span class="zz" title="Asleep"></span>{/if}
+        {#if asleep(child.id)}<span class="zz" role="img" aria-label="asleep"><Icon name="moon" /></span>{/if}
       </button>
     {/each}
   </div>

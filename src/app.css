@@ -268,11 +268,14 @@ svg.i {
   background: var(--ink);
   color: var(--bg);
 }
+/* A small moon beside the name of a child who is asleep right now. */
 .kid .zz {
-  width: 8px;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--sleep-m);
+  display: flex;
+}
+.kid .zz svg.i {
+  width: 17px;
+  height: 17px;
+  stroke-width: 2;
 }
 .tag {
   display: inline-flex;
