@@ -4,15 +4,34 @@ A fast, ad-free PWA for tracking a baby's sleep, feeds, diapers and pumped
 milk. Local-first, private, and built for up to four caregivers sharing up
 to four children's data — no accounts, no ads, no clutter.
 
-- **Today**: one card each for sleep (with an optional "Sleepy time near…"
-  prediction), feeds (a per-side nursing timer, a quick 10-minute log, and
-  bottles of pumped milk or formula) and diapers (one-tap Wet / Dirty).
-- **History**: a week chart, a day view, and one sheet to add or edit any
-  past entry. A day always runs 12 AM to 12 AM.
-- **Milk**: every pumped bag gets a number to write on it; the app tracks
-  what is left in each and when it expires in the fridge, the freezer, or
-  once opened.
+## What it does
+
+- **Today**: one card per kind of entry, each in its own colour.
+  - *Sleep*: one tap to log falling asleep or waking. With predictions on
+    for a child, the card shows "Sleepy time near…" while awake and "Likely
+    to wake near…" while asleep; with them off it shows only time awake or
+    asleep. When a child's sleep starts looking regular, the card offers to
+    turn predictions on.
+  - *Feeds*: **Nurse** opens a timer with a separate time for each side
+    (tap a side to switch or pause), or logs a quick 10 minutes for a feed
+    that is already over. A timer left running for 45 minutes asks whether
+    it should have ended. **Bottle** logs pumped milk or formula.
+  - *Diapers*: one-tap **Wet** or **Dirty**, with an optional note.
+  - One-tap logs save immediately and show a short note with Undo and edit.
+- **History**: a week chart, and a day view with either a top-to-bottom
+  timeline (a lane each for sleep, feeds and diapers) or a newest-first
+  list. Tap any entry to edit or delete it; **+** adds a past entry. A day
+  always runs 12 AM to 12 AM.
+- **Milk**: every pumped bag gets a number to write on it. The app tracks
+  what is left in each bag and when it expires in the fridge, in the
+  freezer, or once opened. The bottle sheet suggests the soonest-to-expire
+  bag but logs nothing until the button naming the bag is tapped. Bags on
+  their last fridge day get a "freeze or use today" prompt.
 - **Trends**: daily sleep, feeds and diapers over a week or a month.
+- **Settings**: per-child predictions and which cards to show, how long
+  milk keeps, backup, caregivers and sync.
+
+The look follows the phone's light or dark setting.
 
 ## Stack
 
@@ -31,92 +50,165 @@ npm run dev
 
 The app works with zero configuration — data stays on-device in IndexedDB.
 
-## Sync between caregivers
-
-Sync is backed by a Supabase project with `supabase/schema.sql` applied
-(new, empty projects only — it drops and recreates every table), followed
-by each file in `supabase/migrations/`, and anonymous sign-ins enabled. The project URL and anon key are checked into
-`src/lib/supabaseClient.ts` as defaults — this is safe because the anon key
-is designed to be public; Row Level Security in `schema.sql` is what
-actually restricts access, not secrecy of that key.
-
-In **Settings** in the app, tap **Create sync code** on the first device,
-and enter that code on the second device to join the same family. The code
-is a one-time secret used only to link a device to a family — it's never
-embedded in a shareable link and is never stored in plaintext.
-
-To point the app at a different Supabase project (e.g. for local dev
-against your own instance), copy `.env.example` to `.env.local` and set
-`VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` — these override the
-checked-in defaults.
-
-### Updating the cloud database
-
-Schema changes ship as numbered files in `supabase/migrations/`. They only
-add tables, columns, triggers and policies, never drop anything, and are
-safe to run more than once: paste the file into the Supabase SQL editor
-and run it. Until a new migration is run the app keeps working — entries
-that the cloud cannot store yet wait on the phone, and Settings → Sync
-says the database needs an update.
-
-### How sync works
-
-Each phone keeps everything in its own IndexedDB and marks rows it has
-changed. A sync pulls first (only rows the database has stamped as changed
-since the last pull, paged), keeps whichever copy of a row was edited most
-recently, then pushes this phone's changed rows. A database trigger also
-refuses any write older than the row it would replace, so a phone holding
-a stale copy can never overwrite a newer edit. Sync runs on open, on
-reconnect, when the app returns to the foreground, every 30 seconds, and
-right after each entry is logged. Nothing is hard-deleted: removed entries
-and caregivers are marked removed.
-
-## Build
-
 ```sh
 npm run build   # type-checked production build to dist/
 npm run check   # svelte-check + tsc only
-npm test        # unit tests (sync, local upgrade, milk rules, day maths)
+npm test        # unit tests
 ```
+
+The tests run against an in-memory IndexedDB and a fake cloud
+(`src/lib/__tests__/fakeCloud.ts`), never the real database. They cover the
+sync rules, the local database upgrade, milk expiry and bag bookkeeping,
+the midnight day split, the nursing timer, the Huckleberry import,
+duplicate clean-up, caregiver names and the predictions offer.
 
 ## Deployment
 
-Deployed as a Cloudflare Worker with static assets (`wrangler.jsonc` points
-it at the `dist/` build output), connected to this repo via Cloudflare's
-Git integration — pushes to the tracked branch rebuild and redeploy
-automatically.
+Every push to the working branch is built and published to **two**
+addresses:
 
-A GitHub Pages workflow (`.github/workflows/deploy.yml`) is also available
-as an alternate/backup deploy target; it needs **Settings → Pages → Source:
-GitHub Actions** enabled on the repo, and serves from
-`https://<owner>.github.io/sleep-tracker/`.
+- **Cloudflare Worker** with static assets (`wrangler.jsonc` points it at
+  `dist/`), through Cloudflare's Git integration.
+- **GitHub Pages** (`.github/workflows/deploy.yml`), served from
+  `https://<owner>.github.io/sleep-tracker/`. It needs **Settings → Pages →
+  Source: GitHub Actions** enabled on the repo.
+
+A browser treats those two addresses as two separate apps: each keeps its
+own copy of the data, even on the same phone, and each has to join the
+family with its own sync code. Pick one address and use it on every device.
+
+## Data on each device
+
+Entries are saved first in the browser's own database for the site
+(IndexedDB), so logging is instant and works offline. That copy survives
+closing the app, restarting the device and app updates. It is removed by
+clearing the site's data or deleting the home-screen app, and Safari can
+clear it after about a week without a visit unless the app has been added
+to the Home Screen. The app asks the browser for persistent storage to
+reduce that risk. The cloud copy is the one that protects the data: a
+device that is still joined to its family refills itself on the next sync.
+
+**Backup** (Settings → Backup): **Export** saves everything on the device
+to one JSON file and records the date; **Import** adds a backup back in,
+replacing an entry only when the backup's copy is newer, and never deletes
+anything. A spreadsheet (CSV) export of all entries is also available.
+
+## Sync between caregivers
+
+### Inviting a caregiver, or adding another of your own devices
+
+1. On a device that already has the family: **Settings → Sync → Create a
+   sync code** (or **Add a device** if it is already syncing).
+2. On the new device: on the first screen ("Who's this?"), tap **Joining a
+   family that already uses this app? Enter a sync code** and enter it. The
+   family's children and caregivers arrive.
+3. Pick your name from the list, or add it.
+
+A code works once and expires after 30 minutes; redemption is rate-limited
+(10 attempts per 15 minutes per device). Any number of devices can join a
+family. There is no recovery code: if every device loses its link at the
+same time, the family can no longer be reached, so keep a backup file.
+
+Caregivers are names, not accounts: each device remembers who is using it,
+and each entry records who logged it. Names are unique, ignoring capitals
+and stray spaces. If two devices each added the same name before they were
+joined, the earliest is kept and the others are folded into it.
+
+### How sync works
+
+Each device marks the rows it has changed. A sync pulls first (only rows
+the database has stamped as changed since the last pull, paged), keeps
+whichever copy of a row was edited most recently, then pushes this device's
+changed rows. A database trigger also refuses any write older than the row
+it would replace, so a device holding a stale copy can never overwrite a
+newer edit.
+
+Sync runs when the app opens, on reconnect, when the app returns to the
+foreground, every 30 seconds, and right after each entry is logged. If no
+sync has succeeded for an hour, Today shows a "Not synced since…" banner;
+Settings always shows the time of the last successful sync.
+
+Nothing is hard-deleted: removed entries and caregivers are marked removed,
+so a deletion syncs like any other edit. When the app opens, and whenever
+a sync brings in changes, it also removes exact copies of an entry (same
+child, same kind, same times), keeping the one created first.
+
+### Setting up the cloud database
+
+Sync needs a Supabase project with anonymous sign-ins enabled. In the SQL
+editor, run:
+
+1. `supabase/schema.sql` — **new, empty projects only**. It drops and
+   recreates every table.
+2. Every file in `supabase/migrations/`, in order:
+   - `002_feeds_diapers_milk.sql` — feeds, diapers, milk bags and family
+     settings, plus the database-stamped change time and older-write guard
+     that sync relies on.
+   - `003_fix_pairing_codes.sql` — lets the sync-code functions find
+     pgcrypto, which Supabase keeps in its `extensions` schema. Without it,
+     creating or joining with a code fails with `function gen_salt(unknown)
+     does not exist`.
+
+Migrations only add things, never drop anything, and are safe to run more
+than once. Until a new one is run the app keeps working: entries the cloud
+cannot store yet wait on the device, and Settings → Sync says the database
+needs an update.
+
+The project URL and anon key are checked into `src/lib/supabaseClient.ts`
+as defaults. That is safe because the anon key is designed to be public;
+Row Level Security is what restricts each family's rows to the devices that
+joined it. To point the app at a different project, copy `.env.example` to
+`.env.local` and set `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`.
+
+Supabase pauses a free project after about a week without activity. A
+paused project can be restored from the dashboard; devices then send up
+everything they logged in the meantime.
+
+## Importing from Huckleberry
+
+Settings → Backup → **Import from Huckleberry** reads a Huckleberry CSV
+export for one child:
+
+- **Sleeps**, **nursing sessions** (with the time on each side) and
+  **bottles** (pumped milk or formula; millilitres are converted to ounces).
+- **Diapers**: wet or dirty. A diaper logged as both counts as dirty; dry
+  ones are skipped.
+- **Pumps** (optional, on by default): each becomes a numbered bag in the
+  freezer, dated from when it was pumped.
+
+Huckleberry always writes the right side in one column and the left in the
+other, so the starting side is only known for single-side feeds. Other
+kinds of row (growth, medicine and so on) are not imported.
+
+Each imported entry gets an id worked out from what it is (child, kind,
+times), so the same file can be imported again, or on another device,
+without creating duplicates, and an entry deleted after import is not
+brought back.
 
 ## Data model
 
 - **Child**: name, date of birth, typical bedtime / wake time / nap count,
   hidden flag (children are hidden, never deleted), and per-child switches
-  for sleep predictions, the feed card and the diaper card
-- **Caregiver**: first name — identity by convention (which device is
-  acting as whom), not authentication
-- **SleepSession**: start, end (null while running), excluded flag
+  for sleep predictions, the feed card and the diaper card. A new child
+  starts with predictions off; a child aged two or older starts with the
+  feed and diaper cards hidden.
+- **Caregiver**: a unique first name — identity by convention (which device
+  is acting as whom), not authentication
+- **SleepSession**: start, end (null while running), excluded-from-
+  predictions flag
 - **Feed**: nursing (start, end, seconds on each side, which side is
-  running) or bottle (time, ounces, pumped or formula, and the bag it came
-  from)
+  running, which side it started on) or bottle (time, ounces, pumped or
+  formula, and the bag it came from)
 - **Diaper**: time, wet or dirty, optional note
-- **MilkContainer**: one numbered bag — ounces pumped and left, when it
-  was pumped, frozen and last fed from. What is left, where it is and
-  whether it is "opened" are worked out from the bottles fed from it
+- **MilkContainer**: one numbered bag — ounces pumped and left, when it was
+  pumped, frozen and last fed from. What is left, where it is and whether
+  it is "opened" are worked out from the bottles fed from it, so deleting
+  or editing a bottle on any device leaves the bag correct. Numbers are
+  never reused.
 - **FamilySettings**: how long milk keeps in the fridge, in the freezer and
-  once opened (defaults: 4 days, 4 months, 2 hours)
+  once opened (defaults: 4 days, 4 months, 2 hours). Milk can only be
+  frozen while unopened and inside its fridge time; leftover from a frozen
+  bag goes to the fridge.
 - **DayNote**: a free-text note per child per day
 
-All timestamps are stored in UTC and shown in the phone's timezone.
-
-## Sync pairing hardening
-
-Setup codes expire after 30 minutes and can only be redeemed once; an
-already-joined device can mint additional codes (Settings → Sync → "Add a device") to pair a 3rd/4th caregiver without creating a second family.
-Redemption is rate-limited server-side (10 attempts / 15 min per device).
-If every device ever loses its local session simultaneously, the family
-becomes unreachable — there's no recovery code — so treat the Export button
-in Settings → Backup as your backup path, not just a nice-to-have.
+All timestamps are stored in UTC and shown in the device's timezone.
