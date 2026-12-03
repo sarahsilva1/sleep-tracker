@@ -1,51 +1,173 @@
 <script lang="ts">
-  import { appState } from "./appState.svelte";
-  import { getOverride, setOverride, clearOverride } from "./db";
-  import { exportCsv, exportJson } from "./exportData";
-  import { syncConfigured } from "./supabaseClient";
-  import { createFamilyAndGetSetupCode, joinFamilyWithSetupCode, hasJoinedFamily, leaveFamily, fullSync } from "./sync";
+  import Icon from "./Icon.svelte";
+  import Sheet from "./Sheet.svelte";
+  import Stepper from "./Stepper.svelte";
   import AddChild from "./AddChild.svelte";
-  import type { SleepSlot } from "./types";
+  import HuckleberryImport from "./HuckleberryImport.svelte";
+  import { appState } from "./appState.svelte";
+  import { clock } from "./clock.svelte";
+  import {
+    updateChild,
+    setChildHidden,
+    listChildren,
+    createCaregiver,
+    updateCaregiver,
+    findCaregiverByName,
+    removeCaregiver,
+    setDeviceCaregiverId,
+    updateFamilySettings,
+    MAX_CAREGIVERS,
+    MAX_CHILDREN,
+  } from "./db";
+  import { exportCsv, exportJson, importJson, lastBackupAt } from "./exportData";
+  import { syncConfigured } from "./supabaseClient";
+  import { syncState } from "./syncState.svelte";
+  import {
+    createFamilyAndGetSetupCode,
+    joinFamilyWithSetupCode,
+    mintAdditionalSetupCode,
+    hasJoinedFamily,
+    leaveFamily,
+    fullSync,
+    requestSync,
+    startAutoSync,
+  } from "./sync";
+  import { formatShortDate, formatTime } from "./format";
+  import { dayKey } from "./days";
+  import type { Child } from "./types";
 
   let { onBack }: { onBack: () => void } = $props();
 
-  const SLOTS: { key: SleepSlot; label: string }[] = [
-    { key: "nap1", label: "Nap 1" },
-    { key: "nap2", label: "Nap 2" },
-    { key: "nap3", label: "Nap 3" },
-    { key: "bedtime", label: "Bedtime" },
-  ];
+  let child = $derived(appState.selectedChild);
 
-  let overridesByChild = $state<Record<string, Record<string, number | undefined>>>({});
+  // --- Children ---
+
   let showAddChild = $state(false);
+  let hiddenChildren = $state<Child[]>([]);
 
-  $effect(() => {
-    (async () => {
-      const result: Record<string, Record<string, number | undefined>> = {};
-      for (const child of appState.children) {
-        result[child.id] = {};
-        for (const slot of SLOTS) {
-          const o = await getOverride(child.id, slot.key);
-          result[child.id][slot.key] = o?.wakeWindowMinutes;
-        }
-      }
-      overridesByChild = result;
-    })();
-  });
+  async function refreshHidden() {
+    hiddenChildren = (await listChildren(true)).filter((c) => c.hidden);
+  }
+  refreshHidden();
 
-  async function updateOverride(childId: string, slot: SleepSlot, value: string) {
-    if (value === "") {
-      await clearOverride(childId, slot);
-    } else {
-      const minutes = Number(value);
-      if (!Number.isFinite(minutes) || minutes <= 0) return;
-      await setOverride(childId, slot, minutes);
-    }
-    overridesByChild = {
-      ...overridesByChild,
-      [childId]: { ...overridesByChild[childId], [slot]: value === "" ? undefined : Number(value) },
+  async function patchChild(patch: Parameters<typeof updateChild>[1]) {
+    if (!child) return;
+    await updateChild(child.id, patch);
+    await appState.loadChildren();
+    requestSync();
+  }
+
+  function textField(field: "name" | "dateOfBirth" | "typicalBedtime" | "typicalWakeTime") {
+    return (e: Event) => {
+      const value = (e.target as HTMLInputElement).value.trim();
+      if (value) patchChild({ [field]: value });
     };
   }
+
+  async function hideChild() {
+    if (!child) return;
+    if (!confirm(`Hide ${child.name}? Everything logged is kept, and they can be shown again any time.`)) return;
+    await setChildHidden(child.id, true);
+    await appState.loadChildren();
+    await refreshHidden();
+    requestSync();
+  }
+
+  async function unhideChild(id: string) {
+    await setChildHidden(id, false);
+    await appState.loadChildren();
+    await refreshHidden();
+    requestSync();
+  }
+
+  // --- Milk storage ---
+
+  async function patchMilk(patch: Parameters<typeof updateFamilySettings>[0]) {
+    await updateFamilySettings(patch);
+    await appState.loadMilk();
+    requestSync();
+  }
+
+  // --- Backup ---
+
+  let backupAt = $state(lastBackupAt());
+  let importError = $state("");
+  let importSummary = $state("");
+  let showHuckleberry = $state(false);
+
+  let backupText = $derived.by(() => {
+    if (backupAt === null) return "Never backed up";
+    const d = new Date(backupAt);
+    return `Last backup ${dayKey(d) === dayKey(clock.now) ? `today, ${formatTime(d)}` : formatShortDate(d)}`;
+  });
+
+  async function backup() {
+    await exportJson();
+    backupAt = lastBackupAt();
+  }
+
+  async function onImportFile(e: Event) {
+    importError = "";
+    importSummary = "";
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const result = await importJson(await file.text());
+      await appState.reloadAll();
+      requestSync();
+      importSummary = `Restored: ${result.added} added, ${result.updated} updated, ${result.unchanged} already up to date.`;
+    } catch (err: any) {
+      importError = err?.message ?? "That file couldn't be read. Is it a SweetSpot backup?";
+    }
+    input.value = "";
+  }
+
+  // --- Caregivers ---
+
+  let newCaregiverName = $state("");
+  let renamingId = $state<string | null>(null);
+  let renameValue = $state("");
+
+  let caregiverError = $state("");
+
+  async function addCaregiver() {
+    if (!newCaregiverName.trim()) return;
+    const taken = await findCaregiverByName(newCaregiverName);
+    if (taken) return void (caregiverError = `There is already a caregiver called ${taken.firstName}.`);
+    caregiverError = "";
+    await createCaregiver(newCaregiverName.trim());
+    newCaregiverName = "";
+    await appState.loadCaregivers();
+    requestSync();
+  }
+
+  function switchTo(id: string) {
+    setDeviceCaregiverId(id);
+    appState.deviceCaregiverId = id;
+  }
+
+  async function saveRename() {
+    if (!renamingId || !renameValue.trim()) return;
+    try {
+      await updateCaregiver(renamingId, { firstName: renameValue.trim() });
+    } catch (e: any) {
+      return void (caregiverError = e?.message ?? "That name can't be used.");
+    }
+    caregiverError = "";
+    renamingId = null;
+    await appState.loadCaregivers();
+    requestSync();
+  }
+
+  async function deleteCaregiver(id: string, name: string) {
+    if (!confirm(`Remove ${name}? Their past entries stay.`)) return;
+    await removeCaregiver(id);
+    await appState.loadCaregivers();
+    requestSync();
+  }
+
+  // --- Sync ---
 
   let syncBusy = $state(false);
   let syncError = $state("");
@@ -53,206 +175,302 @@
   let joinCode = $state("");
   let joined = $state(hasJoinedFamily());
 
-  async function createSync() {
+  let lastSyncText = $derived.by(() => {
+    if (syncState.syncing) return "Syncing now";
+    if (syncState.lastOkAt === null) return "Not synced yet";
+    const d = new Date(syncState.lastOkAt);
+    return `Last synced ${dayKey(d) === dayKey(clock.now) ? formatTime(d) : formatShortDate(d)}`;
+  });
+
+  async function run(task: () => Promise<void>, fallback: string) {
     syncError = "";
     syncBusy = true;
     try {
-      generatedCode = await createFamilyAndGetSetupCode();
-      joined = true;
+      await task();
     } catch (e: any) {
-      syncError = e?.message ?? "Failed to create sync code.";
+      syncError = e?.message ?? fallback;
     }
     syncBusy = false;
   }
 
-  async function joinSync() {
-    syncError = "";
-    syncBusy = true;
-    try {
+  const createSync = () =>
+    run(async () => {
+      generatedCode = await createFamilyAndGetSetupCode();
+      joined = true;
+      startAutoSync();
+    }, "Couldn't create a sync code.");
+
+  const joinSync = () =>
+    run(async () => {
       await joinFamilyWithSetupCode(joinCode);
       joined = true;
       await fullSync();
-    } catch (e: any) {
-      syncError = e?.message ?? "Invalid setup code.";
-    }
-    syncBusy = false;
-  }
+      await appState.reloadAll();
+      startAutoSync();
+    }, "That code is invalid or has expired.");
+
+  const anotherCode = () =>
+    run(async () => {
+      generatedCode = await mintAdditionalSetupCode();
+    }, "Couldn't create a new code.");
+
+  const syncNow = () => run(() => fullSync(), "Sync failed.");
 
   function disconnectSync() {
-    if (!confirm("Stop syncing this device? Local data stays, but it will no longer share with the other caregiver.")) return;
+    if (!confirm("Stop syncing this device? Its entries stay, but it will no longer share with other devices.")) return;
     leaveFamily();
     joined = false;
     generatedCode = "";
   }
 </script>
 
-<div class="settings">
-  <header>
-    <button class="btn-icon" aria-label="Back" onclick={onBack}>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round" />
-      </svg>
-    </button>
-    <h1>Settings</h1>
-  </header>
+<div class="screen no-tabs">
+  <div class="head">
+    <button class="ibtn" aria-label="Back" onclick={onBack}><Icon name="left" /></button>
+    <h1 class="serif">Settings</h1>
+  </div>
 
-  <section class="card">
-    <h2>Children</h2>
-    {#each appState.children as child (child.id)}
-      <div class="row">
-        <span>{child.name}</span>
-        <span class="muted small">{child.dateOfBirth}</span>
-      </div>
+  <div class="kids">
+    {#each appState.children as c (c.id)}
+      <button class="kid" class:on={c.id === appState.selectedChildId} onclick={() => appState.selectChild(c.id)}>{c.name}</button>
     {/each}
-    {#if appState.children.length < 2}
-      {#if showAddChild}
-        <AddChild onDone={() => (showAddChild = false)} />
-      {:else}
-        <button class="btn-secondary" onclick={() => (showAddChild = true)}>+ Add second child</button>
-      {/if}
+    {#if appState.children.length < MAX_CHILDREN}
+      <button class="kid add" onclick={() => (showAddChild = true)}>Add a child</button>
     {/if}
-  </section>
+  </div>
 
-  <section class="card">
-    <h2>SweetSpot overrides</h2>
-    <p class="muted small">Leave blank to use the automatic prediction.</p>
-    {#each appState.children as child (child.id)}
-      <div class="child-overrides">
-        <span class="muted small">{child.name}</span>
-        {#each SLOTS as slot (slot.key)}
-          <label class="override-row">
-            {slot.label}
-            <input
-              type="number"
-              min="1"
-              placeholder="auto"
-              value={overridesByChild[child.id]?.[slot.key] ?? ""}
-              onchange={(e) => updateOverride(child.id, slot.key, (e.target as HTMLInputElement).value)}
-            />
-            <span class="muted small">min</span>
-          </label>
-        {/each}
+  {#if child}
+    {#key child.id}
+      <div class="list">
+        <label class="set">Name <input type="text" value={child.name} onchange={textField("name")} /></label>
+        <label class="set">
+          Born <input type="date" value={child.dateOfBirth} max={dayKey()} onchange={textField("dateOfBirth")} />
+        </label>
+        <label class="set">
+          Typical bedtime <input type="time" value={child.typicalBedtime} onchange={textField("typicalBedtime")} />
+        </label>
+        <label class="set">
+          Typical wake-up <input type="time" value={child.typicalWakeTime} onchange={textField("typicalWakeTime")} />
+        </label>
+        <div class="set">
+          <div>Naps on a typical day</div>
+          <Stepper mini label="naps" value={child.typicalNapCount} max={4} text={String(child.typicalNapCount)} onChange={(v) => patchChild({ typicalNapCount: v })} />
+        </div>
+        <div class="set">
+          <div>Sleep predictions<small>Sleepy time and wake-up estimates. Sleeps are still logged while this is off.</small></div>
+          <button class="sw" role="switch" aria-label="Sleep predictions" aria-checked={child.predictionsEnabled} onclick={() => patchChild({ predictionsEnabled: !child.predictionsEnabled })}></button>
+        </div>
+        <div class="set">
+          <div>Track feeds<small>Shows the feed card and feeds in History.</small></div>
+          <button class="sw" role="switch" aria-label="Track feeds" aria-checked={child.trackFeeds} onclick={() => patchChild({ trackFeeds: !child.trackFeeds })}></button>
+        </div>
+        <div class="set">
+          <div>Track diapers<small>Shows the diaper card and diapers in History.</small></div>
+          <button class="sw" role="switch" aria-label="Track diapers" aria-checked={child.trackDiapers} onclick={() => patchChild({ trackDiapers: !child.trackDiapers })}></button>
+        </div>
+        <button class="set quiet" onclick={hideChild}>Hide {child.name}</button>
       </div>
-    {/each}
-  </section>
+    {/key}
+  {/if}
 
-  <section class="card">
-    <h2>Export data</h2>
-    <div class="actions">
-      <button class="btn-secondary" onclick={exportCsv}>Export CSV</button>
-      <button class="btn-secondary" onclick={exportJson}>Export JSON</button>
+  {#if hiddenChildren.length > 0}
+    <div class="sec"><h2 class="serif">Hidden children</h2></div>
+    <div class="list">
+      {#each hiddenChildren as c (c.id)}
+        <div class="set"><div>{c.name}</div><button class="btn plain sm" onclick={() => unhideChild(c.id)}>Show again</button></div>
+      {/each}
     </div>
-  </section>
+  {/if}
 
-  <section class="card">
-    <h2>Sync between caregivers</h2>
-    {#if !syncConfigured}
-      <p class="muted small">Sync isn't configured for this build. The app works fully offline on this device.</p>
-    {:else if joined}
-      <p class="muted small">This device is syncing.</p>
-      {#if generatedCode}
-        <div class="code-display">
-          <span class="code">{generatedCode}</span>
-          <p class="muted small">
-            Read this code to your co-parent to enter on their device. It won't be shown again — write it down if
-            needed.
-          </p>
+  <div class="sec"><h2 class="serif">Milk storage</h2><span>How long milk keeps</span></div>
+  <div class="list">
+    <div class="set">
+      <div>In the fridge</div>
+      <Stepper mini label="fridge days" value={appState.settings.fridgeDays} min={1} max={8} text="{appState.settings.fridgeDays} days" onChange={(v) => patchMilk({ fridgeDays: v })} />
+    </div>
+    <div class="set">
+      <div>In the freezer</div>
+      <Stepper mini label="freezer months" value={appState.settings.freezerMonths} min={1} max={12} text="{appState.settings.freezerMonths} mo" onChange={(v) => patchMilk({ freezerMonths: v })} />
+    </div>
+    <div class="set">
+      <div>Once opened</div>
+      <Stepper mini label="opened hours" value={appState.settings.openedHours} min={1} max={4} text="{appState.settings.openedHours} hr" onChange={(v) => patchMilk({ openedHours: v })} />
+    </div>
+  </div>
+
+  <div class="sec"><h2 class="serif">Backup</h2><span>{backupText}</span></div>
+  <div class="row first">
+    <button class="btn" onclick={backup}>Export</button>
+    <label class="btn filebtn">
+      Import
+      <input type="file" accept="application/json,.json" onchange={onImportFile} />
+    </label>
+  </div>
+  <p class="hint">Export saves everything to one file. Import adds a backup back in and never deletes anything.</p>
+  {#if importSummary}<p class="hint" role="status">{importSummary}</p>{/if}
+  {#if importError}<p class="error" role="alert">{importError}</p>{/if}
+  <div class="links">
+    <button class="link" onclick={exportCsv}>Export a spreadsheet (CSV)</button>
+    <button class="link" onclick={() => (showHuckleberry = true)}>Import from Huckleberry</button>
+  </div>
+
+  <div class="sec"><h2 class="serif">Caregivers</h2><span>{appState.caregivers.length} {appState.caregivers.length === 1 ? "person" : "people"}</span></div>
+  <div class="list">
+    {#each appState.caregivers as c (c.id)}
+      {#if renamingId === c.id}
+        <div class="set">
+          <input class="grow" type="text" aria-label="Name" bind:value={renameValue} />
+          <button class="btn plain sm" onclick={saveRename}>Save</button>
+        </div>
+      {:else}
+        <div class="set">
+          <div>{c.firstName}{#if c.id === appState.deviceCaregiverId}<small>This device</small>{/if}</div>
+          <div class="acts">
+            {#if c.id !== appState.deviceCaregiverId}
+              <button class="btn plain sm" onclick={() => switchTo(c.id)}>Use</button>
+            {/if}
+            <button class="btn plain sm" onclick={() => { renamingId = c.id; renameValue = c.firstName; }}>Rename</button>
+            {#if c.id !== appState.deviceCaregiverId}
+              <button class="ibtn s" aria-label="Remove {c.firstName}" onclick={() => deleteCaregiver(c.id, c.firstName)}><Icon name="close" /></button>
+            {/if}
+          </div>
         </div>
       {/if}
-      <div class="actions">
-        <button class="btn-secondary" onclick={() => fullSync()}>Sync now</button>
-        <button class="btn-secondary" onclick={disconnectSync}>Stop syncing</button>
-      </div>
-    {:else}
-      <div class="sync-setup">
-        <button class="btn-secondary" disabled={syncBusy} onclick={createSync}>Create sync code</button>
-        <div class="join-row">
-          <input type="text" placeholder="XXXX-XXXX" bind:value={joinCode} />
-          <button class="btn-secondary" disabled={syncBusy || !joinCode.trim()} onclick={joinSync}>Join</button>
-        </div>
+    {/each}
+    {#if appState.caregivers.length < MAX_CAREGIVERS}
+      <div class="set">
+        <input class="grow" type="text" placeholder="Add a caregiver" aria-label="New caregiver's first name" bind:value={newCaregiverName} />
+        <button class="btn plain sm" disabled={!newCaregiverName.trim()} onclick={addCaregiver}>Add</button>
       </div>
     {/if}
-    {#if syncError}
-      <p class="error">{syncError}</p>
+  </div>
+  {#if caregiverError}<p class="error" role="alert">{caregiverError}</p>{/if}
+
+  <div class="sec"><h2 class="serif">Sync</h2>{#if joined}<span>{lastSyncText}</span>{/if}</div>
+  {#if !syncConfigured}
+    <p class="hint">Sync isn't set up in this build. Everything is kept on this device.</p>
+  {:else if joined}
+    {#if syncState.needsDbUpdate}
+      <div class="banner" role="status">
+        <span class="bang">!</span>
+        <div class="x">The cloud database needs an update<small>Feeds, diapers and milk are waiting on this device until it is run.</small></div>
+      </div>
     {/if}
-  </section>
+    {#if generatedCode}
+      <div class="code">
+        <div class="serif">{generatedCode}</div>
+        <p class="hint">Enter this on the other device: on its first screen, or under Settings, Sync. It works once and expires in 30 minutes.</p>
+      </div>
+    {/if}
+    <div class="row first">
+      <button class="btn" disabled={syncBusy || syncState.syncing} onclick={syncNow}>Sync now</button>
+      <button class="btn" disabled={syncBusy} onclick={anotherCode}>Add a device</button>
+    </div>
+    <div class="links"><button class="link" onclick={disconnectSync}>Stop syncing this device</button></div>
+  {:else}
+    <div class="row first"><button class="btn" disabled={syncBusy} onclick={createSync}>Create a sync code</button></div>
+    <div class="join">
+      <input type="text" placeholder="XXXX-XXXX" aria-label="Sync code from the other device" autocapitalize="characters" bind:value={joinCode} />
+      <button class="btn plain sm" disabled={syncBusy || !joinCode.trim()} onclick={joinSync}>Join</button>
+    </div>
+    <p class="hint">Create a code on the first device, then join with it on the second.</p>
+  {/if}
+  {#if syncError}<p class="error" role="alert">{syncError}</p>{/if}
 </div>
 
+{#if showAddChild}
+  <Sheet onClose={() => (showAddChild = false)}>
+    <AddChild embedded onDone={() => (showAddChild = false)} />
+  </Sheet>
+{/if}
+{#if showHuckleberry}
+  <HuckleberryImport onDone={() => (showHuckleberry = false)} />
+{/if}
+
 <style>
-  .settings {
-    padding: 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-  }
-  header {
+  .head {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 14px;
+    min-height: 40px;
   }
-  h1 {
-    font-size: 1.2rem;
-    margin: 0;
+  .head h1 {
+    font-size: 22px;
+    font-weight: 560;
   }
   h2 {
-    font-size: 1rem;
-    margin: 0 0 10px;
+    font-weight: 560;
   }
-  .card {
+  .kid.add {
+    margin-left: auto;
+  }
+  label.set {
+    flex-direction: row;
+    color: var(--ink);
+    font-size: 16px;
+  }
+  .set.quiet {
+    color: var(--muted);
+    font-size: 15px;
+    justify-content: flex-start;
+  }
+  .row.first {
+    margin-top: 0;
+  }
+  .filebtn {
+    position: relative;
+    color: var(--ink);
+    flex-direction: row;
+    cursor: pointer;
+  }
+  .filebtn input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .links {
     display: flex;
-    flex-direction: column;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    margin: 12px 2px 0;
   }
-  .row {
-    display: flex;
-    justify-content: space-between;
-  }
-  .child-overrides {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding-bottom: 8px;
-  }
-  .override-row {
+  .acts {
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 0.9rem;
+    gap: 6px;
   }
-  .override-row input {
-    width: 70px;
-  }
-  .actions {
-    display: flex;
-    gap: 10px;
-  }
-  .actions button {
+  .set input.grow {
     flex: 1;
-  }
-  .code-display {
-    text-align: center;
-    padding: 10px 0;
+    min-width: 0;
+    max-width: none;
+    text-align: left;
+    color: var(--ink);
+    background: var(--bg);
+    padding: 9px 12px;
   }
   .code {
-    font-size: 1.6rem;
-    font-weight: 700;
-    letter-spacing: 0.05em;
+    background: var(--card);
+    border-radius: 20px;
+    padding: 16px;
+    margin-bottom: 10px;
+    text-align: center;
   }
-  .join-row {
+  .code .serif {
+    font-size: 30px;
+    letter-spacing: 0.04em;
+  }
+  .join {
     display: flex;
     gap: 8px;
+    align-items: center;
+    margin-top: 10px;
   }
-  .join-row input {
-    flex: 1;
-  }
-  .sync-setup {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+  .join input {
+    background: var(--card);
+    letter-spacing: 0.06em;
   }
   .error {
-    color: var(--danger);
-    font-size: 0.85rem;
-    margin: 0;
+    margin-top: 10px;
   }
 </style>

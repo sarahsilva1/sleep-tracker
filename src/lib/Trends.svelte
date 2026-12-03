@@ -1,123 +1,170 @@
 <script lang="ts">
+  import Icon, { type IconName } from "./Icon.svelte";
+  import ChildChips from "./ChildChips.svelte";
   import { appState } from "./appState.svelte";
-  import { computeDailyStats, summarize } from "./trends";
+  import { clock } from "./clock.svelte";
+  import { dayKey, dayStart } from "./days";
+  import { dailyStats, averages, type DayStat } from "./trends";
+  import { formatDuration, formatShortDate } from "./format";
 
-  let { onBack }: { onBack: () => void } = $props();
+  let span = $state<7 | 30>(7);
+  let child = $derived(appState.selectedChild);
+  let today = $derived(dayKey(clock.now));
+  let stats = $derived(
+    dailyStats(appState.selectedSessions, appState.selectedFeeds, appState.selectedDiapers, today, span, clock.now, today),
+  );
+  let avg = $derived(averages(stats));
+  let basis = $derived(
+    avg.fullDays === 0 ? "No full days yet" : `last ${avg.fullDays} full day${avg.fullDays === 1 ? "" : "s"}`,
+  );
 
-  let stats7 = $derived(computeDailyStats(appState.selectedSessions, 7));
-  let stats14 = $derived(computeDailyStats(appState.selectedSessions, 14));
-  let summary = $derived(summarize(stats7));
-
-  let maxBar = $derived(Math.max(1, ...stats14.map((s) => s.totalMinutes / 60)));
-
-  function fmt(n: number | null, unit: string): string {
-    return n === null ? "—" : `${n.toFixed(1)} ${unit}`;
-  }
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const weekday = (key: string) => dayStart(key).toLocaleDateString(undefined, { weekday: "short" }).slice(0, 2);
 </script>
 
-<div class="trends">
-  <header>
-    <button class="btn-icon" aria-label="Back" onclick={onBack}>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round" />
-      </svg>
-    </button>
-    <h1>Trends</h1>
-  </header>
-
-  {#if !appState.selectedChild}
-    <p class="muted">Add a child to see trends.</p>
-  {:else}
-    <div class="pills">
-      {#each appState.children as child (child.id)}
-        <button
-          class="pill {child.id === appState.selectedChildId ? 'active' : ''}"
-          onclick={() => appState.selectChild(child.id)}
-        >
-          {child.name}
-        </button>
+{#snippet card(tone: string, icon: IconName, head: string, sub: string, pick: (s: DayStat) => number, show: (n: number) => string)}
+  {@const max = Math.max(...stats.map(pick), 0.0001)}
+  <section class="tcard {tone}">
+    <div class="chead">
+      <div class="dot {tone}"><Icon name={icon} /></div>
+      <div class="ct">
+        <h2 class="thead serif">{head}</h2>
+        {#if sub}<div class="cdetail">{sub}</div>{/if}
+      </div>
+    </div>
+    <div class="bars" class:month={span === 30} role="img" aria-label="{head}, by day">
+      {#each stats as s, i (s.key)}
+        <div class="bc" class:part={s.partial}>
+          {#if span === 7}<div class="bv">{pick(s) > 0 ? show(pick(s)) : ""}</div>{/if}
+          <div class="bb" class:zero={pick(s) === 0} style="height:{(pick(s) / max) * 62}px"></div>
+          {#if span === 7}
+            <div class="bl">{weekday(s.key)}</div>
+          {:else}
+            <div class="bl">{i === 0 || i === 14 || i === 29 ? formatShortDate(dayStart(s.key)) : ""}</div>
+          {/if}
+        </div>
       {/each}
     </div>
+  </section>
+{/snippet}
 
-    <section class="card stats">
-      <div class="stat">
-        <span class="muted small">Avg total sleep/day this week</span>
-        <span class="value">{fmt(summary.avgTotalHours, "hrs")}</span>
-      </div>
-      <div class="stat">
-        <span class="muted small">Avg longest stretch this week</span>
-        <span class="value">{fmt(summary.avgLongestHours, "hrs")}</span>
-      </div>
-      <div class="stat">
-        <span class="muted small">Avg sleep sessions/day this week</span>
-        <span class="value">{fmt(summary.avgSessionsPerDay, "")}</span>
-      </div>
-    </section>
+<div class="screen">
+  <div class="top">
+    <h1 class="title serif">Trends</h1>
+    <div class="seg small">
+      <button aria-pressed={span === 7} onclick={() => (span = 7)}>Week</button>
+      <button aria-pressed={span === 30} onclick={() => (span = 30)}>Month</button>
+    </div>
+  </div>
+  <ChildChips />
+  <p class="basis">{avg.fullDays ? `Daily averages over the ${basis}` : "No full days yet. Averages appear after the first complete day."}</p>
 
-    <section class="card">
-      <span class="muted small">Total sleep, last 14 days</span>
-      <div class="sparkline">
-        {#each stats14 as day (day.dateKey)}
-          <div class="bar-wrap" title="{day.dateKey}: {(day.totalMinutes / 60).toFixed(1)}h">
-            <div class="bar" style="height: {(day.totalMinutes / 60 / maxBar) * 100}%"></div>
-          </div>
-        {/each}
-      </div>
-    </section>
+  {#if child}
+    {@render card(
+      "sleep",
+      "moon",
+      avg.fullDays ? `${formatDuration(avg.sleepHours * 60)} of sleep a day` : "Sleep",
+      avg.fullDays ? `In ${plural(Math.round(avg.sleepCount), "sleep")}` : "",
+      (s) => s.sleepHours,
+      (n) => `${n.toFixed(1)}h`,
+    )}
+    {#if child.trackFeeds}
+      {@render card(
+        "feed",
+        "bottle",
+        avg.fullDays ? `${plural(Math.round(avg.feedCount), "feed")} a day` : "Feeds",
+        "",
+        (s) => s.feedCount,
+        (n) => String(n),
+      )}
+    {/if}
+    {#if child.trackDiapers}
+      {@render card(
+        "diaper",
+        "diaper",
+        avg.fullDays ? `${plural(Math.round(avg.diaperCount), "diaper")} a day` : "Diapers",
+        "",
+        (s) => s.diaperCount,
+        (n) => String(n),
+      )}
+    {/if}
+    <p class="hint foot">Days run from 12 AM to 12 AM. Today is paler because it isn't over.</p>
   {/if}
 </div>
 
 <style>
-  .trends {
-    padding: 20px;
+  .basis {
+    font-size: 15px;
+    color: var(--muted);
+    margin: -4px 2px 12px;
+  }
+  .seg.small {
+    width: 150px;
+    height: 38px;
+  }
+  .seg.small button {
+    font-size: 14px;
+  }
+  .tcard {
+    background: var(--card);
+    border-radius: 20px;
+    padding: 14px;
+    margin-bottom: 10px;
+  }
+  .thead {
+    font-size: 20px;
+    line-height: 1.2;
+    font-weight: 560;
+  }
+  .bars {
     display: flex;
-    flex-direction: column;
-    gap: 16px;
-  }
-  header {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  h1 {
-    font-size: 1.2rem;
-    margin: 0;
-  }
-  .pills {
-    display: flex;
-    gap: 8px;
-  }
-  .stats {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-  .stat {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-  }
-  .value {
-    font-weight: 700;
-    font-size: 1.1rem;
-  }
-  .sparkline {
-    display: flex;
+    gap: 6px;
     align-items: flex-end;
-    gap: 4px;
-    height: 70px;
-    margin-top: 10px;
+    margin-top: 8px;
+    height: 100px;
   }
-  .bar-wrap {
+  .bars.month {
+    gap: 2px;
+  }
+  .bc {
     flex: 1;
-    height: 100%;
+    min-width: 0;
     display: flex;
-    align-items: flex-end;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 3px;
   }
-  .bar {
+  .bv,
+  .bl {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+    min-height: 15px;
+  }
+  .month .bl {
+    overflow: visible;
+    width: 0;
+    display: flex;
+    justify-content: center;
+  }
+  .bb {
     width: 100%;
     min-height: 2px;
-    background: var(--accent);
-    border-radius: 3px 3px 0 0;
+    border-radius: 6px 6px 2px 2px;
+    background: var(--m);
+  }
+  .bb.zero {
+    min-height: 0;
+  }
+  .month .bb {
+    border-radius: 3px 3px 1px 1px;
+  }
+  .bc.part .bb {
+    opacity: 0.45;
+  }
+  .foot {
+    margin: 4px 2px 0;
   }
 </style>
