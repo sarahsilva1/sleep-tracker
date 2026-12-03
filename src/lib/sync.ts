@@ -1,6 +1,6 @@
 import type { Table } from "dexie";
 import { supabase, syncConfigured } from "./supabaseClient";
-import { db, nowIso, recomputeAllContainers } from "./db";
+import { db, nowIso, recomputeAllContainers, removeExactDuplicates } from "./db";
 import { syncState } from "./syncState.svelte";
 import type { Child, Caregiver, SleepSession, DayNote, Feed, Diaper, MilkContainer, FamilySettings } from "./types";
 
@@ -551,6 +551,7 @@ async function syncOnce(): Promise<void> {
   if (changed > 0) {
     await dedupeOpenSessions();
     await dedupeRunningFeeds();
+    await removeExactDuplicates();
     await recomputeAllContainers();
   }
   for (const spec of SPECS) await push(spec, familyId);

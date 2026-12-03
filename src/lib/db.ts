@@ -677,6 +677,27 @@ export async function addPump(
   return rows;
 }
 
+/** A single frozen bag with a caller-chosen id (used by imports, so the same pump always gets the same id). */
+export async function addFrozenBagWithId(id: string, ounces: number, pumpedAt: string): Promise<MilkContainer> {
+  const bag: MilkContainer = {
+    id,
+    number: await nextContainerNumber(),
+    originalOz: ounces,
+    amountOz: ounces,
+    pumpedAt,
+    pumpId: id,
+    location: "freezer",
+    frozenAt: pumpedAt,
+    lastFedAt: null,
+    status: "stored",
+    loggedBy: null,
+    deletedAt: null,
+    ...created(),
+  };
+  await db.containers.put(bag);
+  return bag;
+}
+
 export async function setPumpDeleted(pumpId: string, deleted: boolean): Promise<void> {
   const rows = (await db.containers.toArray()).filter((c) => c.pumpId === pumpId);
   for (const row of rows) {
@@ -743,6 +764,60 @@ export async function recomputeAllContainers(): Promise<void> {
 export async function listContainers(): Promise<MilkContainer[]> {
   const rows = await db.containers.toArray();
   return rows.filter((c) => !c.deletedAt).sort((a, b) => a.number - b.number);
+}
+
+// --- Exact duplicates ---
+
+/**
+ * Removes entries that are exact copies of another: the same child with the
+ * same kind of entry at the same times. Two real entries are never
+ * identical like that; copies come from the same history being imported
+ * separately on two devices. The copy created first is kept, the same
+ * choice on every device, and the others are marked removed. Returns how
+ * many were removed.
+ */
+export async function removeExactDuplicates(): Promise<number> {
+  const minute = (iso: string | null) => (iso ? iso.slice(0, 16) : "");
+  const now = nowIso();
+  let removed = 0;
+
+  async function sweep<T extends { id: string; createdAt: string; deletedAt: string | null }>(
+    table: Table<T, string>,
+    keyOf: (row: T) => string | null,
+    afterRemove?: (row: T) => Promise<void>,
+  ) {
+    const groups = new Map<string, T[]>();
+    for (const row of await table.toArray()) {
+      if (row.deletedAt) continue;
+      const key = keyOf(row);
+      if (key === null) continue;
+      groups.set(key, [...(groups.get(key) ?? []), row]);
+    }
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      group.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+      for (const extra of group.slice(1)) {
+        await table.update(extra.id, { deletedAt: now, ...stamp() } as any);
+        if (afterRemove) await afterRemove(extra);
+        removed++;
+      }
+    }
+  }
+
+  // A sleep or timer that is still running has no end yet and is left alone.
+  await sweep(db.sessions, (s) => (s.endTime ? `${s.childId}|${minute(s.startTime)}|${minute(s.endTime)}` : null));
+  await sweep(
+    db.feeds,
+    (f) =>
+      f.endTime
+        ? `${f.childId}|${f.kind}|${minute(f.startTime)}|${minute(f.endTime)}|${f.milkType ?? ""}|${f.amountOz ?? ""}|${f.containerId ?? ""}`
+        : null,
+    async (f) => {
+      if (f.containerId) await recomputeContainer(f.containerId);
+    },
+  );
+  await sweep(db.diapers, (d) => `${d.childId}|${d.kind}|${minute(d.time)}`);
+  return removed;
 }
 
 // --- Family settings ---

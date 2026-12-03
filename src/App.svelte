@@ -3,8 +3,8 @@
   import { appState } from "./lib/appState.svelte";
   import { clock } from "./lib/clock.svelte";
   import { ui } from "./lib/ui.svelte";
-  import { startAutoSync, onSyncApplied } from "./lib/sync";
-  import { requestPersistentStorage } from "./lib/db";
+  import { startAutoSync, onSyncApplied, requestSync } from "./lib/sync";
+  import { requestPersistentStorage, removeExactDuplicates } from "./lib/db";
   import { milkNeedsAttention } from "./lib/milk";
   import CaregiverPicker from "./lib/CaregiverPicker.svelte";
   import AddChild from "./lib/AddChild.svelte";
@@ -29,6 +29,8 @@
   let milkAlert = $derived(milkNeedsAttention(appState.containers, appState.settings, clock.now));
 
   onMount(async () => {
+    // Clear out any exact copies left by an earlier double import, and tell the other devices.
+    if ((await removeExactDuplicates()) > 0) requestSync();
     await appState.reloadAll();
     loaded = true;
     onSyncApplied(() => appState.reloadAll());

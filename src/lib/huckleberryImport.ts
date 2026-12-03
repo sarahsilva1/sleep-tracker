@@ -1,4 +1,4 @@
-import { db, newId, nowIso, updateChild, addPump } from "./db";
+import { db, newId, nowIso, updateChild, addFrozenBagWithId } from "./db";
 import { dayKey } from "./days";
 import type { SleepSession, Feed, Diaper, Side } from "./types";
 
@@ -97,6 +97,20 @@ export interface HuckleberryImportResult {
 
 const ML_PER_OZ = 29.5735;
 
+/**
+ * An id worked out from what the entry is (child, kind, times) rather than
+ * picked at random. Importing the same file on two devices then produces
+ * the same ids, so sync sees one entry, not two copies of it.
+ */
+async function stableId(...parts: string[]): Promise<string> {
+  const data = new TextEncoder().encode(["huckleberry", ...parts].join("|"));
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", data)).slice(0, 16);
+  hash[6] = (hash[6] & 0x0f) | 0x80; // marked as a custom, name-based UUID (version 8)
+  hash[8] = (hash[8] & 0x3f) | 0x80;
+  const hex = [...hash].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 /** "00:07R" -> { side: "right", seconds: 420 }. */
 function parseSide(value: string): { side: Side; seconds: number } | null {
   const match = /(\d+):(\d+)\s*([LR])/i.exec(value);
@@ -182,11 +196,14 @@ export async function importHuckleberryCsv(
   const feedKeys = new Set(existingFeeds.filter((f) => !f.deletedAt).map((f) => `${f.kind}|${minute(f.startTime)}`));
   const diaperKeys = new Set(existingDiapers.filter((d) => !d.deletedAt).map((d) => `${d.kind}|${minute(d.time)}`));
 
-  const pumpKeys = new Set(
-    (await db.containers.toArray()).filter((c) => !c.deletedAt).map((c) => minute(c.pumpedAt)),
+  const existingBags = await db.containers.toArray();
+  const pumpKeys = new Set(existingBags.filter((c) => !c.deletedAt).map((c) => minute(c.pumpedAt)));
+  // Every id already on this device, including entries deleted since: an import never brings those back.
+  const knownIds = new Set<string>(
+    [...existingSessions, ...existingFeeds, ...existingDiapers, ...existingBags].map((row) => row.id),
   );
-  const pumps: { at: Date; ounces: number }[] = [];
-  const sleeps: { start: Date; end: Date; notes: string }[] = [];
+  const pumps: { id: string; at: Date; ounces: number }[] = [];
+  const sleeps: { id: string; start: Date; end: Date; notes: string }[] = [];
   const feeds: Feed[] = [];
   const diapers: Diaper[] = [];
   const stamp = () => {
@@ -211,12 +228,13 @@ export async function importHuckleberryCsv(
         continue;
       }
       const key = `${minute(start.toISOString())}|${minute(end.toISOString())}`;
-      if (sleepKeys.has(key)) {
+      const id = await stableId(options.childId, "sleep", key);
+      if (sleepKeys.has(key) || knownIds.has(id)) {
         result.alreadyImported++;
         continue;
       }
       sleepKeys.add(key);
-      sleeps.push({ start, end, notes });
+      sleeps.push({ id, start, end, notes });
     } else if (kind === "feed") {
       if (!start) {
         result.unreadable++;
@@ -284,7 +302,8 @@ export async function importHuckleberryCsv(
         };
       }
       const key = `${feed.kind}|${minute(feed.startTime)}`;
-      if (feedKeys.has(key)) {
+      feed.id = await stableId(options.childId, "feed", key);
+      if (feedKeys.has(key) || knownIds.has(feed.id)) {
         result.alreadyImported++;
         continue;
       }
@@ -315,7 +334,8 @@ export async function importHuckleberryCsv(
         ...stamp(),
       };
       const key = `${diaper.kind}|${minute(diaper.time)}`;
-      if (diaperKeys.has(key)) {
+      diaper.id = await stableId(options.childId, "diaper", key);
+      if (diaperKeys.has(key) || knownIds.has(diaper.id)) {
         result.alreadyImported++;
         continue;
       }
@@ -330,12 +350,13 @@ export async function importHuckleberryCsv(
         continue;
       }
       const key = minute(at.toISOString());
-      if (pumpKeys.has(key)) {
+      const id = await stableId("pump", key); // milk is family-wide, so no child in the id
+      if (pumpKeys.has(key) || knownIds.has(id)) {
         result.alreadyImported++;
         continue;
       }
       pumpKeys.add(key);
-      pumps.push({ at, ounces: Math.round(ounces * 100) / 100 });
+      pumps.push({ id, at, ounces: Math.round(ounces * 100) / 100 });
     } else {
       const label = type || "Blank";
       result.otherKinds[label] = (result.otherKinds[label] ?? 0) + 1;
@@ -361,7 +382,7 @@ export async function importHuckleberryCsv(
 
   for (const sleep of acceptedSleeps) {
     const session: SleepSession = {
-      id: newId(),
+      id: sleep.id,
       childId: options.childId,
       startTime: sleep.start.toISOString(),
       endTime: sleep.end.toISOString(),
@@ -383,7 +404,8 @@ export async function importHuckleberryCsv(
           dirty: 1,
         });
       } else {
-        await db.notes.put({ id: newId(), childId: options.childId, date: dateKey, text: sleep.notes, author: null, ...stamp() });
+        const noteId = await stableId(options.childId, "note", dateKey);
+        await db.notes.put({ id: noteId, childId: options.childId, date: dateKey, text: sleep.notes, author: null, ...stamp() });
         result.notesImported++;
       }
     }
@@ -396,7 +418,7 @@ export async function importHuckleberryCsv(
 
   pumps.sort((a, b) => a.at.getTime() - b.at.getTime());
   for (const pump of pumps) {
-    const [bag] = await addPump(pump.ounces, 1, "freezer", null, pump.at.toISOString());
+    const bag = await addFrozenBagWithId(pump.id, pump.ounces, pump.at.toISOString());
     result.pumpNumbers.push(bag.number);
   }
 
