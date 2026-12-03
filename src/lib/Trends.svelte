@@ -64,7 +64,7 @@
       "sleep",
       "moon",
       avg.fullDays ? `${formatDuration(avg.sleepHours * 60)} of sleep a day` : "Sleep",
-      avg.fullDays ? `In ${plural(Math.round(avg.sleepCount), "sleep")}` : "",
+      avg.fullDays ? `Spread over about ${plural(Math.round(avg.sleepCount), "separate sleep")} a day` : "",
       (s) => s.sleepHours,
       (n) => `${n.toFixed(1)}h`,
     )}
