@@ -36,6 +36,8 @@
   --milk-d: #774576;
 
   --on-d: #fffdf9;
+  /* Text on the mid tones (timeline blocks). */
+  --on-m: #2e2a27;
   --btn: #fffdf9;
   --warn-b: #fbecc0;
   --warn-t: #7a4f00;
@@ -74,6 +76,7 @@
     --milk-d: #d6b3d6;
 
     --on-d: #1b1816;
+    --on-m: #1b1816;
     --btn: #2f2a26;
     --warn-b: #4a3a12;
     --warn-t: #f3d588;

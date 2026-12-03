@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon, { type IconName } from "./Icon.svelte";
+  import DayTimeline from "./DayTimeline.svelte";
   import { appState } from "./appState.svelte";
   import { clock } from "./clock.svelte";
   import { ui } from "./ui.svelte";
@@ -22,6 +23,14 @@
   let today = $derived(dayKey(clock.now));
   let isToday = $derived(dateKey === today);
   let filter = $state<Kind | null>(null);
+
+  // Timeline (top-to-bottom, by the hour) or list (newest first); the choice is remembered on this device.
+  const VIEW_KEY = "sleep-tracker:day-view";
+  let view = $state<"timeline" | "list">(localStorage.getItem(VIEW_KEY) === "list" ? "list" : "timeline");
+  function setView(next: "timeline" | "list") {
+    view = next;
+    localStorage.setItem(VIEW_KEY, next);
+  }
 
   let sleeps = $derived(sessionsTouchingDay(appState.selectedSessions, dateKey, clock.now));
   let feeds = $derived(child?.trackFeeds ? feedsOnDay(appState.selectedFeeds, dateKey) : []);
@@ -156,49 +165,6 @@
       </button>
     </div>
 
-    <!-- One lane per kind of entry, stacked, sharing one 24-hour scale. -->
-    <div class="strip" role="img" aria-label="Timeline of the day, midnight to midnight">
-      <div class="lane sleep">
-        <span class="lic"><Icon name="moon" /></span>
-        <div class="track">
-          {#each sleeps as s (s.id)}
-            <span class="blk" style="left:{pct(s.startTime)}%;width:{Math.max(endPct(s.endTime) - pct(s.startTime), 0.6)}%"></span>
-          {/each}
-          {#if isToday}<span class="now" style="left:{nowPct}%"></span>{/if}
-        </div>
-      </div>
-      {#if child.trackFeeds}
-        <div class="lane feed">
-          <span class="lic"><Icon name="bottle" /></span>
-          <div class="track">
-            {#each feeds as f (f.id)}
-              <span
-                class="blk"
-                class:bottle={f.kind === "bottle"}
-                style="left:{pct(f.startTime)}%;width:{f.kind === 'bottle' ? 0 : endPct(f.endTime) - pct(f.startTime)}%"
-              ></span>
-            {/each}
-            {#if isToday}<span class="now" style="left:{nowPct}%"></span>{/if}
-          </div>
-        </div>
-      {/if}
-      {#if child.trackDiapers}
-        <div class="lane diaper">
-          <span class="lic"><Icon name="diaper" /></span>
-          <div class="track">
-            {#each diapers as d (d.id)}
-              <span class="dotmark" class:dirty={d.kind === "dirty"} style="left:{pct(d.time)}%"></span>
-            {/each}
-            {#if isToday}<span class="now" style="left:{nowPct}%"></span>{/if}
-          </div>
-        </div>
-      {/if}
-      <div class="ticks"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>12 AM</span></div>
-      {#if child.trackDiapers && diapers.length > 0}
-        <div class="key"><span class="dotmark"></span>wet<span class="dotmark dirty"></span>dirty</div>
-      {/if}
-    </div>
-
     <div class="pills">
       <button class="pill sleep" aria-pressed={filter === "sleep"} onclick={() => (filter = filter === "sleep" ? null : "sleep")}>
         <span class="v serif">{formatDuration(summary.sleepMinutes)}</span>
@@ -218,6 +184,11 @@
       {/if}
     </div>
 
+    <div class="seg viewseg">
+      <button aria-pressed={view === "timeline"} onclick={() => setView("timeline")}>Timeline</button>
+      <button aria-pressed={view === "list"} onclick={() => setView("list")}>List</button>
+    </div>
+
     {#if filter !== null}
       <div class="filtered">
         <span>
@@ -231,21 +202,77 @@
       </div>
     {/if}
 
-    {#if rows.length === 0}
-      <p class="none">{filter === null ? "Nothing logged this day." : "Nothing of that kind this day."}</p>
+    {#if view === "timeline"}
+      <DayTimeline
+        {dateKey}
+        {sleeps}
+        {feeds}
+        {diapers}
+        showFeeds={child.trackFeeds}
+        showDiapers={child.trackDiapers}
+        {filter}
+        {isToday}
+      />
     {:else}
-      <div class="list">
-        {#each rows as r (r.key)}
-          <button class="li" onclick={r.open}>
-            <span class="dot {r.kind}"><Icon name={r.icon} /></span>
-            <span class="x">
-              <span class="a">{r.title}</span>
-              <span class="b">{r.time}{r.note ? ` · ${r.note}` : ""}</span>
-            </span>
-            {#if r.extra}<span class="r">{r.extra}</span>{/if}
-          </button>
-        {/each}
+      <!-- One lane per kind of entry, stacked, sharing one 24-hour scale. -->
+      <div class="strip" role="img" aria-label="Timeline of the day, midnight to midnight">
+        <div class="lane sleep">
+          <span class="lic"><Icon name="moon" /></span>
+          <div class="track">
+            {#each sleeps as s (s.id)}
+              <span class="blk" style="left:{pct(s.startTime)}%;width:{Math.max(endPct(s.endTime) - pct(s.startTime), 0.6)}%"></span>
+            {/each}
+            {#if isToday}<span class="now" style="left:{nowPct}%"></span>{/if}
+          </div>
+        </div>
+        {#if child.trackFeeds}
+          <div class="lane feed">
+            <span class="lic"><Icon name="bottle" /></span>
+            <div class="track">
+              {#each feeds as f (f.id)}
+                <span
+                  class="blk"
+                  class:bottle={f.kind === "bottle"}
+                  style="left:{pct(f.startTime)}%;width:{f.kind === 'bottle' ? 0 : endPct(f.endTime) - pct(f.startTime)}%"
+                ></span>
+              {/each}
+              {#if isToday}<span class="now" style="left:{nowPct}%"></span>{/if}
+            </div>
+          </div>
+        {/if}
+        {#if child.trackDiapers}
+          <div class="lane diaper">
+            <span class="lic"><Icon name="diaper" /></span>
+            <div class="track">
+              {#each diapers as d (d.id)}
+                <span class="dotmark" class:dirty={d.kind === "dirty"} style="left:{pct(d.time)}%"></span>
+              {/each}
+              {#if isToday}<span class="now" style="left:{nowPct}%"></span>{/if}
+            </div>
+          </div>
+        {/if}
+        <div class="ticks"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>12 AM</span></div>
+        {#if child.trackDiapers && diapers.length > 0}
+          <div class="key"><span class="dotmark"></span>wet<span class="dotmark dirty"></span>dirty</div>
+        {/if}
       </div>
+
+      {#if rows.length === 0}
+        <p class="none">{filter === null ? "Nothing logged this day." : "Nothing of that kind this day."}</p>
+      {:else}
+        <div class="list">
+          {#each rows as r (r.key)}
+            <button class="li" onclick={r.open}>
+              <span class="dot {r.kind}"><Icon name={r.icon} /></span>
+              <span class="x">
+                <span class="a">{r.title}</span>
+                <span class="b">{r.time}{r.note ? ` · ${r.note}` : ""}</span>
+              </span>
+              {#if r.extra}<span class="r">{r.extra}</span>{/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
     {/if}
 
     {#if child.predictionsEnabled && ownSleeps.length > 0}
@@ -308,7 +335,7 @@
     background: var(--card);
     border-radius: 18px;
     padding: 14px 14px 10px 10px;
-    margin: 14px 0 10px;
+    margin: 0 0 10px;
   }
   .lane {
     display: flex;
@@ -401,7 +428,14 @@
   .pills {
     display: flex;
     gap: 6px;
+    margin: 14px 0 10px;
+  }
+  .viewseg {
+    height: 40px;
     margin-bottom: 10px;
+  }
+  .viewseg button {
+    font-size: 15px;
   }
   .pill {
     flex: 1;

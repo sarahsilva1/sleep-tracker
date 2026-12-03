@@ -44,3 +44,12 @@ export function sleepTimeText(session: SleepSession): string {
   if (!session.endTime) return `since ${formatTime(session.startTime)}`;
   return `${formatTime(session.startTime)} – ${formatTime(session.endTime)}`;
 }
+
+/** "6:16 – 7:00 AM": a time range with the AM/PM written once when both ends share it. */
+export function compactRange(start: string, end: string): string {
+  const a = formatTime(start);
+  const b = formatTime(end);
+  const suffix = /\s?[AP]M$/i;
+  const sameHalf = suffix.exec(a)?.[0].trim().toUpperCase() === suffix.exec(b)?.[0].trim().toUpperCase();
+  return sameHalf && suffix.test(a) ? `${a.replace(suffix, "")} – ${b}` : `${a} – ${b}`;
+}
