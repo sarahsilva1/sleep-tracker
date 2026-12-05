@@ -20,7 +20,8 @@ to four children's data — no accounts, no ads, no clutter.
     **Bottle** logs pumped milk or formula.
   - *Diapers*: one-tap **Wet** or **Dirty**, with an optional note.
   - One-tap logs save immediately and show a short note with Undo and edit.
-- **History**: a week chart, and a day view with either a top-to-bottom
+- **History**: a week chart (swipe it sideways, or use the arrows, to
+  change week), and a day view with either a top-to-bottom
   timeline (a lane each for sleep, feeds and diapers) or a newest-first
   list. Tap any entry to edit or delete it; **+** adds a past entry. A day
   always runs 12 AM to 12 AM.

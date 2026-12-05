@@ -25,6 +25,72 @@
       : `${formatShortDate(a)} – ${formatShortDate(b)}`;
   });
 
+  /** Which way the week last changed, so the new week slides in from that side. */
+  let dir = $state<"prev" | "next" | null>(null);
+
+  function go(delta: -1 | 1): boolean {
+    if (delta === 1 && isCurrentWeek) return false;
+    const next = shiftDay(lastKey, delta * 7);
+    lastKey = next > today ? today : next;
+    dir = delta === 1 ? "next" : "prev";
+    return true;
+  }
+
+  // Swiping the chart sideways changes the week: right for the week before, left for the week after.
+  const SWIPE_COMMIT_PX = 56;
+  let drag: { id: number; x: number; y: number; t: number; active: boolean } | null = null;
+  let offset = $state(0);
+  let settling = $state(false);
+  let suppressClick = false;
+
+  function swipeStart(e: PointerEvent) {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, active: false };
+    suppressClick = false;
+    settling = false;
+  }
+
+  function swipeMove(e: PointerEvent) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    if (!drag.active) {
+      // Only a clearly sideways move counts; up and down stays the page's own scrolling.
+      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+      drag.active = true;
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    }
+    // There is nothing after the current week, so the chart resists instead of following.
+    offset = dx < 0 && isCurrentWeek ? dx * 0.2 : dx;
+  }
+
+  function swipeEnd(e: PointerEvent) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x;
+    const quick = Math.abs(dx) / Math.max(1, e.timeStamp - drag.t) > 0.5;
+    const wasSwipe = drag.active;
+    drag = null;
+    if (!wasSwipe) return;
+    // The finger lifts over a day column; that must not also open the day.
+    suppressClick = true;
+    const far = Math.abs(dx) > SWIPE_COMMIT_PX || (quick && Math.abs(dx) > 24);
+    if (!(far && go(dx > 0 ? -1 : 1))) settling = true;
+    offset = 0;
+  }
+
+  function swipeCancel() {
+    if (drag?.active) settling = true;
+    drag = null;
+    offset = 0;
+  }
+
+  function guardClick(e: MouseEvent) {
+    if (!suppressClick) return;
+    suppressClick = false;
+    e.stopPropagation();
+    e.preventDefault();
+  }
+
   interface Mark {
     kind: "s" | "f" | "d";
     top: number; // percent of the day
@@ -89,9 +155,9 @@
     <div class="top">
       <h1 class="title serif">{child.name}'s week</h1>
       <div class="range">
-        <button class="ibtn s" aria-label="Previous week" onclick={() => (lastKey = shiftDay(lastKey, -7))}><Icon name="left" /></button>
+        <button class="ibtn s" aria-label="Previous week" onclick={() => go(-1)}><Icon name="left" /></button>
         <span>{rangeText}</span>
-        <button class="ibtn s" aria-label="Next week" disabled={isCurrentWeek} onclick={() => (lastKey = shiftDay(lastKey, 7) > today ? today : shiftDay(lastKey, 7))}>
+        <button class="ibtn s" aria-label="Next week" disabled={isCurrentWeek} onclick={() => go(1)}>
           <Icon name="right" />
         </button>
       </div>
@@ -110,33 +176,61 @@
       </div>
     {/if}
 
-    <div class="week">
-      {#each keys as key (key)}
-        <button class="dh" class:on={key === today} aria-label="Open {formatShortDate(dayStart(key))}" onclick={() => (openDay = key)}>
-          {weekday(key)}<b>{dayStart(key).getDate()}</b>
-        </button>
-      {/each}
-    </div>
-
-    <div class="chart">
-      {#each AXIS as a (a.hour)}
-        <div class="axis" class:first={a.hour === 0} style="top:{(a.hour / 24) * 100}%">{a.label[0]}<br />{a.label[1]}</div>
-      {/each}
-      <div class="cols">
-        {#each keys as key (key)}
-          <button class="dcol" aria-label="Open {formatShortDate(dayStart(key))}" onclick={() => (openDay = key)}>
-            {#each marksFor(key) as m, i (i)}
-              <span class="ev {m.kind}" style="top:{m.top}%;{m.kind === 'd' ? '' : `height:${m.height}%`}"></span>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="swipe"
+      onpointerdown={swipeStart}
+      onpointermove={swipeMove}
+      onpointerup={swipeEnd}
+      onpointercancel={swipeCancel}
+      onclickcapture={guardClick}
+    >
+      <div class="weekclip">
+        {#key lastKey}
+          <div
+            class="week {dir ?? ''}"
+            class:settling
+            style:transform={offset ? `translateX(${offset}px)` : null}
+            onanimationend={() => (dir = null)}
+          >
+            {#each keys as key (key)}
+              <button class="dh" class:on={key === today} aria-label="Open {formatShortDate(dayStart(key))}" onclick={() => (openDay = key)}>
+                {weekday(key)}<b>{dayStart(key).getDate()}</b>
+              </button>
             {/each}
-            {#if key === today}
-              <span class="now" style="top:{fractionOfDay(clock.now, key) * 100}%"></span>
-            {/if}
-          </button>
+          </div>
+        {/key}
+      </div>
+
+      <div class="chart">
+        {#each AXIS as a (a.hour)}
+          <div class="axis" class:first={a.hour === 0} style="top:{(a.hour / 24) * 100}%">{a.label[0]}<br />{a.label[1]}</div>
+        {/each}
+        <div class="colclip">
+          {#key lastKey}
+            <div
+              class="cols {dir ?? ''}"
+              class:settling
+              style:transform={offset ? `translateX(${offset}px)` : null}
+              onanimationend={() => (dir = null)}
+            >
+              {#each keys as key (key)}
+                <button class="dcol" aria-label="Open {formatShortDate(dayStart(key))}" onclick={() => (openDay = key)}>
+                  {#each marksFor(key) as m, i (i)}
+                    <span class="ev {m.kind}" style="top:{m.top}%;{m.kind === 'd' ? '' : `height:${m.height}%`}"></span>
+                  {/each}
+                  {#if key === today}
+                    <span class="now" style="top:{fractionOfDay(clock.now, key) * 100}%"></span>
+                  {/if}
+                </button>
+              {/each}
+            </div>
+          {/key}
+        </div>
+        {#each [6, 12, 18] as hour (hour)}
+          <div class="grid" style="top:{(hour / 24) * 100}%"></div>
         {/each}
       </div>
-      {#each [6, 12, 18] as hour (hour)}
-        <div class="grid" style="top:{(hour / 24) * 100}%"></div>
-      {/each}
     </div>
 
     {#if isCurrentWeek}
@@ -191,10 +285,56 @@
   .fchip[aria-pressed="false"] i {
     background: var(--track);
   }
+  /* The week header and chart: sideways swipes change the week, up and down still scrolls the page. */
+  .swipe {
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  /* The days slide inside these, so they never cover the hour labels or widen the page. */
+  .weekclip {
+    margin-left: 34px;
+    overflow: hidden;
+  }
   .week {
     display: flex;
     gap: 4px;
-    padding-left: 34px;
+  }
+  .week.settling,
+  .cols.settling {
+    transition: transform 0.2s ease-out;
+  }
+  .week.prev,
+  .cols.prev {
+    animation: from-before 0.22s ease-out;
+  }
+  .week.next,
+  .cols.next {
+    animation: from-after 0.22s ease-out;
+  }
+  @keyframes from-before {
+    from {
+      transform: translateX(-30%);
+      opacity: 0;
+    }
+  }
+  @keyframes from-after {
+    from {
+      transform: translateX(30%);
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .week.prev,
+    .cols.prev,
+    .week.next,
+    .cols.next {
+      animation: none;
+    }
+    .week.settling,
+    .cols.settling {
+      transition: none;
+    }
   }
   .dh {
     flex: 1;
@@ -247,12 +387,17 @@
     border-top: 1px dashed var(--line);
     pointer-events: none;
   }
-  .cols {
+  .colclip {
     position: absolute;
     left: 34px;
     right: 0;
     top: 0;
     bottom: 0;
+    overflow: hidden;
+  }
+  .cols {
+    position: absolute;
+    inset: 0;
     display: flex;
     gap: 4px;
   }
