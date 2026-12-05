@@ -8,7 +8,6 @@
   import { ui, type EntryKind } from "./ui.svelte";
   import { dayKey, dayStart } from "./days";
   import { formatDayTitle, oz } from "./format";
-  import { compactRange } from "./describe";
   import {
     addPastSleepSession,
     updateSleepSession,
@@ -60,42 +59,49 @@
   let sleepEnd = $state(session ? (session.endTime ?? "") : base.toISOString());
   const stillAsleep = session !== null && session.endTime === null;
 
-  // Nursing (and the time of a bottle being edited)
-  const QUICK_MINUTES = [5, 10, 15, 20, 25, 30];
-  const SIDES: { id: Side; name: string }[] = [
-    { id: "left", name: "Left" },
-    { id: "right", name: "Right" },
-  ];
-  const sides = feed && feed.kind === "nursing" ? nursingSeconds(feed) : { left: 0, right: 0 };
-  let minutes = $state({ left: Math.round(sides.left / 60), right: Math.round(sides.right / 60) });
-  let firstSide = $state<Side | null>(feed?.firstSide ?? null);
+  // Nursing (feedStart is also the time of a bottle being edited)
   const nursingRunning = feed !== null && feed.kind === "nursing" && feed.endTime === null;
-  // The one time field holds either end of the feed. A feed added to today has usually
-  // just ended, so it starts as "Ended, now" and the start is worked out from the minutes.
-  let anchor = $state<"start" | "end">(!editing && dateKey === dayKey() ? "end" : "start");
-  let feedTime = $state(feed?.startTime ?? base.toISOString());
   const shift = (iso: string, mins: number) => new Date(new Date(iso).getTime() + mins * 60000).toISOString();
-  let totalMin = $derived(minutes.left + minutes.right);
-  let feedStart = $derived(anchor === "start" ? feedTime : shift(feedTime, -totalMin));
-  let feedEnd = $derived(shift(feedStart, totalMin));
+  // A new feed starts as the 15 minutes up to now (or up to midday on a past day), on whole minutes.
+  const baseMinute = new Date(Math.floor(base.getTime() / 60000) * 60000).toISOString();
+  let feedStart = $state(feed?.startTime ?? shift(baseMinute, -15));
+  let feedEnd = $state(feed?.endTime ?? baseMinute);
+  let spanMin = $derived(Math.round((new Date(feedEnd).getTime() - new Date(feedStart).getTime()) / 60000));
+
+  const was = feed && feed.kind === "nursing" ? nursingSeconds(feed) : { left: 0, right: 0 };
+  const wasMin = { left: Math.round(was.left / 60), right: Math.round(was.right / 60) };
+  const wasTotal = wasMin.left + wasMin.right;
+  // A timed feed with pauses nursed for less than its start-to-end span. That total is kept,
+  // and the slider only moves it between sides, until one of the times is changed.
+  let keepTotal = $state(wasTotal > 0);
+  let totalMin = $derived(keepTotal ? wasTotal : Math.max(0, spanMin));
+  /** The left side's share of the feed, 0 to 1. Kept as a share so it survives a change of times. */
+  let share = $state(wasTotal > 0 ? wasMin.left / wasTotal : 0.5);
+  let leftMin = $derived(Math.round(totalMin * share));
+  let rightMin = $derived(totalMin - leftMin);
+  /** Whether the times or the split were changed; an untouched edit leaves the timed seconds alone. */
+  let timingTouched = $state(false);
+
+  function setFeedTime(which: "start" | "end", iso: string) {
+    if (which === "start") feedStart = iso;
+    else feedEnd = iso;
+    keepTotal = false;
+    timingTouched = true;
+  }
+
+  function setSplit(e: Event) {
+    if (totalMin <= 0) return;
+    share = Number((e.target as HTMLInputElement).value) / totalMin;
+    timingTouched = true;
+  }
+
+  // For a new feed, guess the side opposite to the one the last feed started on.
+  const lastFirst = appState.selectedFeeds.filter((f) => f.kind === "nursing" && f.endTime && f.firstSide).at(-1)?.firstSide;
+  let firstSide = $state<Side | null>(feed ? feed.firstSide : lastFirst === "left" ? "right" : "left");
   /** The side the feed started on: only a real choice when both sides have time. */
   let startedOn = $derived<Side | null>(
-    minutes.left > 0 && minutes.right > 0 ? firstSide : minutes.left > 0 ? "left" : minutes.right > 0 ? "right" : null,
+    leftMin > 0 && rightMin > 0 ? firstSide : leftMin > 0 ? "left" : rightMin > 0 ? "right" : null,
   );
-
-  function setAnchor(next: "start" | "end") {
-    if (next === anchor) return;
-    // Keep the same feed on screen; only which end of it is being edited changes.
-    feedTime = next === "end" ? feedEnd : feedStart;
-    anchor = next;
-  }
-
-  function setMinutes(side: Side, value: number) {
-    const other = side === "left" ? "right" : "left";
-    // The side given time first is taken as the starting side; "First side" can correct it.
-    if (value > 0 && minutes[other] === 0) firstSide = side;
-    minutes[side] = value;
-  }
 
   // Bottle (editing an existing one; new bottles go through the bottle sheet)
   let amount = $state(feed?.amountOz ?? 3);
@@ -159,36 +165,36 @@
         await addPastSleepSession(child.id, who, sleepStart, sleepEnd);
       }
     } else if (kind === "nursing") {
+      const start = new Date(feedStart).getTime();
       if (nursingRunning && feed) {
-        if (new Date(feedTime).getTime() > now) return void (error = "That time is in the future.");
+        if (start > now) return void (error = "That time is in the future.");
         saving = true;
-        await updateFeed(feed.id, { startTime: feedTime, note: note.trim() || null });
+        await updateFeed(feed.id, { startTime: feedStart, note: note.trim() || null });
       } else {
-        if (totalMin <= 0) return void (error = "Choose how many minutes on at least one side.");
-        if (new Date(feedStart).getTime() > now) return void (error = "That time is in the future.");
+        const end = new Date(feedEnd).getTime();
         // A minute's grace, so "ended now" still saves if the sheet sat open for a moment.
-        if (new Date(feedEnd).getTime() > now + 60000) {
-          return void (error = "That would end in the future. Check the time or the minutes.");
-        }
+        if (start > now || end > now + 60000) return void (error = "That time is in the future.");
+        if (end <= start) return void (error = "The end needs to be after the start.");
+        if (spanMin > 240) return void (error = "That is over 4 hours long. Check the times.");
+        if (totalMin <= 0) return void (error = "The feed needs to be at least a minute long.");
         saving = true;
         if (feed) {
           await updateFeed(feed.id, {
-            startTime: feedStart,
-            endTime: feedEnd,
-            leftSeconds: minutes.left * 60,
-            rightSeconds: minutes.right * 60,
+            ...(timingTouched
+              ? { startTime: feedStart, endTime: feedEnd, leftSeconds: leftMin * 60, rightSeconds: rightMin * 60 }
+              : {}),
             firstSide: startedOn,
             note: note.trim() || null,
           });
         } else {
-          const created = await addPastNursing(child.id, who, feedStart, minutes.left, minutes.right, startedOn);
+          const created = await addPastNursing(child.id, who, feedStart, leftMin, rightMin, startedOn);
           if (note.trim()) await updateFeed(created.id, { note: note.trim() });
         }
       }
     } else if (kind === "bottle" && feed) {
-      if (new Date(feedTime).getTime() > now) return void (error = "That time is in the future.");
+      if (new Date(feedStart).getTime() > now) return void (error = "That time is in the future.");
       saving = true;
-      await updateFeed(feed.id, { startTime: feedTime, endTime: feedTime, amountOz: amount, note: note.trim() || null });
+      await updateFeed(feed.id, { startTime: feedStart, endTime: feedStart, amountOz: amount, note: note.trim() || null });
     } else if (kind === "diaper") {
       if (new Date(diaperTime).getTime() > now) return void (error = "That time is in the future.");
       saving = true;
@@ -253,67 +259,65 @@
       {/if}
     </div>
   {:else if kind === "nursing"}
+    {@const showDate = editing || dateKey !== dayKey()}
+    <div class="set">
+      <div>Started</div>
+      <TimeChip
+        value={feedStart}
+        label="Started"
+        withDate={showDate}
+        onChange={(v) => (nursingRunning ? (feedStart = v) : setFeedTime("start", v))}
+      />
+    </div>
     {#if nursingRunning}
-      <div class="set">
-        <div>Started</div>
-        <TimeChip value={feedTime} label="Started" withDate onChange={(v) => (feedTime = v)} />
-      </div>
       <div class="set"><div>Sides</div><span class="v">Timer still running</span></div>
     {:else}
-      <div class="set timerow">
-        <div class="seg sm" role="group" aria-label="Which time to enter">
-          <button aria-pressed={anchor === "start"} onclick={() => setAnchor("start")}>Started</button>
-          <button aria-pressed={anchor === "end"} onclick={() => setAnchor("end")}>Ended</button>
-        </div>
-        <TimeChip
-          value={feedTime}
-          label={anchor === "start" ? "Started" : "Ended"}
-          withDate={editing || dateKey !== dayKey()}
-          onChange={(v) => (feedTime = v)}
-        />
+      <div class="set">
+        <div>Ended</div>
+        <TimeChip value={feedEnd} label="Ended" withDate={showDate} onChange={(v) => setFeedTime("end", v)} />
       </div>
-      {#each SIDES as side (side.id)}
-        <div class="sideblock">
-          <div class="set">
-            <div>{side.name} side</div>
-            <Stepper
-              mini
-              label="{side.id} side minutes"
-              value={minutes[side.id]}
-              max={120}
-              text="{minutes[side.id]} min"
-              onChange={(v) => setMinutes(side.id, v)}
-            />
+      <div class="split feed">
+        {#if spanMin <= 0}
+          <p class="splitlab">The end needs to be after the start.</p>
+        {:else}
+          <p class="splitlab">
+            {totalMin} min{keepTotal && totalMin < spanMin ? " of nursing" : ""}, split between sides
+          </p>
+          <div class="ends">
+            <div><span>Left</span> <b class="serif">{leftMin} min</b></div>
+            <div><b class="serif">{rightMin} min</b> <span>Right</span></div>
           </div>
-          <div class="mchips" role="group" aria-label="{side.name} side, quick minutes">
-            {#each QUICK_MINUTES as m (m)}
-              <button
-                class="tchip feed"
-                aria-label="{side.name} side, {m} minutes"
-                aria-pressed={minutes[side.id] === m}
-                onclick={() => setMinutes(side.id, minutes[side.id] === m ? 0 : m)}>{m}</button
-              >
-            {/each}
-          </div>
+          <input
+            class="slider"
+            type="range"
+            min="0"
+            max={totalMin}
+            step="1"
+            value={leftMin}
+            style="--p: {totalMin > 0 ? (leftMin / totalMin) * 100 : 50}%"
+            aria-label="Minutes on the left side"
+            aria-valuetext="{leftMin} min left, {rightMin} min right"
+            oninput={setSplit}
+          />
+        {/if}
+      </div>
+      <div class="set">
+        <div>First side</div>
+        <div class="seg sm" role="group" aria-label="Side the feed started on">
+          {#each ["left", "right"] as const as side (side)}
+            <button
+              aria-pressed={startedOn === side}
+              disabled={leftMin === 0 || rightMin === 0}
+              onclick={() => (firstSide = side)}>{side === "left" ? "Left" : "Right"}</button
+            >
+          {/each}
         </div>
-      {/each}
-      {#if minutes.left > 0 && minutes.right > 0}
-        <div class="set">
-          <div>First side</div>
-          <div class="seg sm" role="group" aria-label="Side the feed started on">
-            <button aria-pressed={firstSide === "left"} onclick={() => (firstSide = "left")}>Left</button>
-            <button aria-pressed={firstSide === "right"} onclick={() => (firstSide = "right")}>Right</button>
-          </div>
-        </div>
-      {/if}
-      {#if totalMin > 0}
-        <p class="range">{compactRange(feedStart, feedEnd)}</p>
-      {/if}
+      </div>
     {/if}
   {:else if kind === "bottle"}
     <div class="set">
       <div>Time</div>
-      <TimeChip value={feedTime} label="Time" withDate onChange={(v) => (feedTime = v)} />
+      <TimeChip value={feedStart} label="Time" withDate onChange={(v) => (feedStart = v)} />
     </div>
     <div class="lab">Amount drunk</div>
     <Stepper
@@ -365,35 +369,73 @@
   .kindseg {
     margin-top: 12px;
   }
-  /* When a date is shown too, the fields drop to their own line instead of running off the sheet. */
-  .timerow {
-    flex-wrap: wrap;
-    row-gap: 8px;
-  }
-  .timerow :global(.when) {
-    margin-left: auto;
-  }
-  /* A side's row and its quick-minute buttons read as one block. */
-  .sideblock {
+  /* Dividing the feed between sides: the track is the whole feed, the thumb is where left ends. */
+  .split {
+    padding: 14px 0 12px;
     border-bottom: 1px solid var(--line);
-    padding-bottom: 12px;
   }
-  .sideblock .set {
-    border-bottom: 0;
-  }
-  .mchips {
-    display: flex;
-    gap: 6px;
-  }
-  .mchips .tchip {
-    height: 40px;
-    font-size: 15px;
-  }
-  .range {
-    margin-top: 12px;
+  .splitlab {
     font-size: 14px;
     color: var(--muted);
-    text-align: center;
+  }
+  .ends {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-top: 10px;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .ends b {
+    font-size: 21px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  input.slider {
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    width: 100%;
+    height: 44px;
+    margin: 2px 0 0;
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+    touch-action: pan-y;
+  }
+  input.slider::-webkit-slider-runnable-track {
+    height: 14px;
+    border-radius: 7px;
+    background: linear-gradient(to right, var(--d) 0 var(--p), var(--t) var(--p) 100%);
+    box-shadow: inset 0 0 0 1.5px var(--d);
+  }
+  input.slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 34px;
+    height: 34px;
+    margin-top: -10px;
+    border-radius: 50%;
+    background: var(--card);
+    border: 3px solid var(--d);
+    box-shadow: 0 1px 4px rgba(60, 40, 20, 0.25);
+  }
+  input.slider::-moz-range-track {
+    height: 14px;
+    border-radius: 7px;
+    background: linear-gradient(to right, var(--d) 0 var(--p), var(--t) var(--p) 100%);
+    box-shadow: inset 0 0 0 1.5px var(--d);
+  }
+  input.slider::-moz-range-thumb {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--card);
+    border: 3px solid var(--d);
+    box-shadow: 0 1px 4px rgba(60, 40, 20, 0.25);
+  }
+  .seg button:disabled {
+    opacity: 0.55;
   }
   .notebox {
     margin-top: 12px;
