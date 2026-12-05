@@ -270,7 +270,7 @@ svg.i {
   background: var(--ink);
   color: var(--bg);
 }
-/* A small moon beside the name of a child who is asleep right now. */
+/* Small icons beside a child's name: a bottle while a feed is being timed, a moon while asleep. */
 .kid .zz {
   display: flex;
 }

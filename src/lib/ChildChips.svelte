@@ -5,6 +5,11 @@
   function asleep(childId: string): boolean {
     return (appState.sessionsByChild[childId] ?? []).some((s) => s.endTime === null);
   }
+
+  /** A nursing timer is open for this child (running or paused between sides). */
+  function feeding(childId: string): boolean {
+    return (appState.feedsByChild[childId] ?? []).some((f) => f.kind === "nursing" && f.endTime === null);
+  }
 </script>
 
 <!-- Always shown, even for one child, so it is clear whose entries these are. -->
@@ -19,6 +24,7 @@
         onclick={() => appState.selectChild(child.id)}
       >
         {child.name}
+        {#if feeding(child.id)}<span class="zz" role="img" aria-label="feeding"><Icon name="bottle" /></span>{/if}
         {#if asleep(child.id)}<span class="zz" role="img" aria-label="asleep"><Icon name="moon" /></span>{/if}
       </button>
     {/each}
