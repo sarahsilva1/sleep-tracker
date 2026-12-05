@@ -95,9 +95,8 @@
     timingTouched = true;
   }
 
-  // For a new feed, guess the side opposite to the one the last feed started on.
-  const lastFirst = appState.selectedFeeds.filter((f) => f.kind === "nursing" && f.endTime && f.firstSide).at(-1)?.firstSide;
-  let firstSide = $state<Side | null>(feed ? feed.firstSide : lastFirst === "left" ? "right" : "left");
+  // No side is assumed for a new feed: a guess that goes unnoticed would be saved as fact.
+  let firstSide = $state<Side | null>(feed?.firstSide ?? null);
   /** The side the feed started on: only a real choice when both sides have time. */
   let startedOn = $derived<Side | null>(
     leftMin > 0 && rightMin > 0 ? firstSide : leftMin > 0 ? "left" : rightMin > 0 ? "right" : null,
@@ -308,7 +307,7 @@
             <button
               aria-pressed={startedOn === side}
               disabled={leftMin === 0 || rightMin === 0}
-              onclick={() => (firstSide = side)}>{side === "left" ? "Left" : "Right"}</button
+              onclick={() => (firstSide = firstSide === side ? null : side)}>{side === "left" ? "Left" : "Right"}</button
             >
           {/each}
         </div>
