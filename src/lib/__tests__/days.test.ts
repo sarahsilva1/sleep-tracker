@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { db, createChild, startNursing, tapNursingSide, finishNursing, addPastNursing, nursingSeconds, feedDurationSeconds } from "../db";
+import { db, createChild, startNursing, tapNursingSide, finishNursing, setNursingStart, addPastNursing, nursingSeconds, feedDurationSeconds } from "../db";
 import { summarizeDay, sessionsTouchingDay } from "../events";
 import { dailyStats, averages } from "../trends";
 import { dayKey, dayStart } from "../days";
@@ -97,6 +97,27 @@ describe("nursing timer", () => {
     const paused = (await db.feeds.get(feed.id))!;
     expect(paused.activeSide).toBeNull();
     expect(paused.endTime).toBeNull();
+  });
+
+  it("moves the start of a running timer and puts the difference on the starting side", async () => {
+    const child = await createChild("Baby", "2026-10-20");
+    const feed = await startNursing(child.id, "left", null);
+    const t0 = new Date(feed.startTime).getTime();
+    const at = (min: number) => new Date(t0 + min * 60000);
+    // Left ran for 2 minutes, then right took over; 3 minutes later the start is moved 6 minutes earlier.
+    await db.feeds.update(feed.id, { leftSeconds: 120, activeSide: "right", activeSince: at(2).toISOString() });
+    await setNursingStart(feed.id, at(-6).toISOString(), at(5));
+    const earlier = (await db.feeds.get(feed.id))!;
+    expect(earlier.startTime).toBe(at(-6).toISOString());
+    expect(earlier.activeSide).toBe("right");
+    const counted = nursingSeconds(earlier, at(5));
+    expect([counted.left, counted.right]).toEqual([480, 180]);
+    // The right side keeps counting from where it was.
+    expect(nursingSeconds(earlier, at(6)).right).toBe(240);
+    // Moving the start later takes time off the starting side, never below zero.
+    await setNursingStart(feed.id, at(4).toISOString(), at(6));
+    const later = nursingSeconds((await db.feeds.get(feed.id))!, at(6));
+    expect([later.left, later.right]).toEqual([0, 240]);
   });
 
   it("adds a past feed with the time on each side and the side it started on", async () => {

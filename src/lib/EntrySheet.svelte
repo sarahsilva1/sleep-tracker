@@ -14,6 +14,7 @@
     softDeleteSession,
     undoDeleteSession,
     addPastNursing,
+    setNursingStart,
     updateFeed,
     setFeedDeleted,
     logDiaper,
@@ -81,6 +82,17 @@
   let rightMin = $derived(totalMin - leftMin);
   /** Whether the times or the split were changed; an untouched edit leaves the timed seconds alone. */
   let timingTouched = $state(false);
+
+  /** For a running timer: what moving its start does to the side times. */
+  let startShiftText = $derived.by(() => {
+    if (!nursingRunning || !feed) return "";
+    const mins = Math.round((new Date(feed.startTime).getTime() - new Date(feedStart).getTime()) / 60000);
+    if (mins === 0) return "";
+    const side = feed.firstSide ?? feed.activeSide ?? "left";
+    return mins > 0
+      ? `Adds ${mins} min to the ${side} side, where this feed started.`
+      : `Takes ${-mins} min off the ${side} side, where this feed started.`;
+  });
 
   function setFeedTime(which: "start" | "end", iso: string) {
     if (which === "start") feedStart = iso;
@@ -168,7 +180,9 @@
       if (nursingRunning && feed) {
         if (start > now) return void (error = "That time is in the future.");
         saving = true;
-        await updateFeed(feed.id, { startTime: feedStart, note: note.trim() || null });
+        // The timer follows the new start: the difference goes to the side the feed started on.
+        if (feedStart !== feed.startTime) await setNursingStart(feed.id, feedStart);
+        if ((note.trim() || null) !== feed.note) await updateFeed(feed.id, { note: note.trim() || null });
       } else {
         const end = new Date(feedEnd).getTime();
         // A minute's grace, so "ended now" still saves if the sheet sat open for a moment.
@@ -270,6 +284,7 @@
     </div>
     {#if nursingRunning}
       <div class="set"><div>Sides</div><span class="v">Timer still running</span></div>
+      {#if startShiftText}<p class="hint">{startShiftText}</p>{/if}
     {:else}
       <div class="set">
         <div>Ended</div>

@@ -367,6 +367,13 @@ input.tin::-webkit-date-and-time-value {
   color: var(--muted);
   margin-top: 2px;
 }
+/* A time on a card that can be tapped to change it. */
+.tap {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--muted) 50%, transparent);
+  text-underline-offset: 3px;
+  text-align: left;
+}
 .hero {
   font-size: 24px;
   line-height: 1.2;

@@ -185,11 +185,6 @@
     color: var(--muted);
     white-space: nowrap;
   }
-  .tap {
-    text-decoration: underline;
-    text-decoration-color: color-mix(in srgb, var(--muted) 50%, transparent);
-    text-underline-offset: 3px;
-  }
   .row.tight {
     margin-top: 0;
   }

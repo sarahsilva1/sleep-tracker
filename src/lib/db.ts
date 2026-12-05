@@ -528,6 +528,29 @@ export async function tapNursingSide(id: string, side: Side): Promise<void> {
   });
 }
 
+/**
+ * Moves the start of a timer that is still running, for a feed that began before the timer did
+ * (or after). The difference goes onto, or comes off, the side the feed started on.
+ */
+export async function setNursingStart(id: string, startTime: string, now: Date = new Date()): Promise<void> {
+  const feed = await db.feeds.get(id);
+  if (!feed || feed.endTime) return;
+  const side = feed.firstSide ?? feed.activeSide ?? "left";
+  const extra = Math.round((new Date(feed.startTime).getTime() - new Date(startTime).getTime()) / 1000);
+  // Bank what has been counted so far, then adjust the banked figure for the starting side.
+  const counted = nursingSeconds(feed, now);
+  const left = Math.round(counted.left) + (side === "left" ? extra : 0);
+  const right = Math.round(counted.right) + (side === "right" ? extra : 0);
+  await db.feeds.update(id, {
+    startTime,
+    leftSeconds: Math.max(0, left),
+    rightSeconds: Math.max(0, right),
+    activeSince: feed.activeSide ? now.toISOString() : null,
+    firstSide: side,
+    ...stamp(),
+  });
+}
+
 export async function finishNursing(id: string, endTime: string = nowIso()): Promise<void> {
   const feed = await db.feeds.get(id);
   if (!feed) return;

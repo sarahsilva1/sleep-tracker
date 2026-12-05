@@ -134,10 +134,11 @@
         <div class="ct">
           {#if running}
             <div class="ctitle serif">Nursing · {formatClock(secs.total)} total</div>
-            <div class="cdetail">
+            <!-- Tappable, like "since …" on the sleep card: opens the sheet for changing the start time. -->
+            <button class="cdetail tap" onclick={() => ui.open({ type: "editFeed", feed: running! })}>
               {running.activeSide ? "Started" : "Paused · started"}
               {formatTime(running.startTime)}
-            </div>
+            </button>
           {:else}
             <div class="ctitle serif">Nursing</div>
             <div class="cdetail">
