@@ -92,7 +92,7 @@
   function logPast() {
     timerOpen = false;
     note.clear();
-    ui.open({ type: "add", kind: "nursing", dateKey: dayKey() });
+    ui.open({ type: "add", kind: "nursing", dateKey: dayKey(), only: true });
   }
 
   /** Brings back a timer that was cancelled by mistake. */

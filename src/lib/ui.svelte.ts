@@ -3,11 +3,13 @@ import type { SleepSession, Feed, Diaper } from "./types";
 export type EntryKind = "sleep" | "nursing" | "bottle" | "diaper";
 
 export type SheetState =
-  | { type: "add"; kind: EntryKind; dateKey: string }
+  // `only`: the sheet is for this one kind (no row of kinds to switch between).
+  | { type: "add"; kind: EntryKind; dateKey: string; only?: boolean }
   | { type: "editSleep"; session: SleepSession }
   | { type: "editFeed"; feed: Feed }
   | { type: "editDiaper"; diaper: Diaper; focusNote?: boolean }
-  | { type: "bottle"; time?: string; containerId?: string }
+  // `addTo`: reached from the "Add to…" sheet for that day, so it keeps the row of kinds.
+  | { type: "bottle"; time?: string; containerId?: string; addTo?: string }
   | { type: "pump" }
   | { type: "pumpSaved"; pumpId: string };
 

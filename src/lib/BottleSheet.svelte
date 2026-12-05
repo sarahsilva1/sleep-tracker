@@ -4,18 +4,19 @@
   import Icon from "./Icon.svelte";
   import TimeChip from "./TimeChip.svelte";
   import Stepper from "./Stepper.svelte";
+  import KindChips from "./KindChips.svelte";
   import { appState } from "./appState.svelte";
   import { clock } from "./clock.svelte";
   import { ui } from "./ui.svelte";
   import { addBottle, nowIso } from "./db";
   import { bagLabel, isExpired, storedBags } from "./milk";
-  import { formatShortDate, oz } from "./format";
+  import { formatDayTitle, formatShortDate, oz } from "./format";
   import { dayKey } from "./days";
   import type { MilkContainer } from "./types";
 
-  let props: { time?: string; containerId?: string | null } = $props();
+  let props: { time?: string; containerId?: string | null; addTo?: string | null } = $props();
   // Read once on purpose: this sheet is created fresh every time it opens.
-  const { time: initialTime, containerId = null } = untrack(() => ({ ...props }));
+  const { time: initialTime, containerId = null, addTo = null } = untrack(() => ({ ...props }));
 
   // Bottles go to the selected child if they track feeds, otherwise the first child who does.
   const feeders = appState.children.filter((c) => c.trackFeeds);
@@ -107,6 +108,11 @@
 {/snippet}
 
 <Sheet onClose={() => ui.close()}>
+  {#if addTo}
+    <!-- Reached from the "Add to…" sheet: the same heading and row of kinds, so any other kind is one tap back. -->
+    <div class="serif addhead">Add to {addTo === dayKey() ? "today" : formatDayTitle(addTo)}</div>
+    <KindChips kind="bottle" onPick={(k) => k !== "bottle" && ui.open({ type: "add", kind: k, dateKey: addTo })} />
+  {/if}
   <div class="stitle">
     <div class="badge feed"><Icon name="bottle" /></div>
     <div class="serif name">Bottle{child ? ` for ${child.name}` : ""}</div>
@@ -194,6 +200,13 @@
 </Sheet>
 
 <style>
+  .addhead {
+    font-size: 22px;
+    margin-bottom: 14px;
+  }
+  .addhead ~ .stitle {
+    margin-top: 12px;
+  }
   .stitle {
     display: flex;
     align-items: center;
@@ -204,10 +217,14 @@
   .stitle .badge {
     background: var(--t);
   }
+  /* The name keeps its full width; when a date is shown too, the time fields drop to the next line. */
   .name {
     font-size: 22px;
-    flex: 1;
+    flex: 1 1 auto;
     min-width: 0;
+  }
+  .stitle :global(.when) {
+    margin-left: auto;
   }
   .who {
     margin: 0 0 12px;

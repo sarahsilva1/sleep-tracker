@@ -85,7 +85,7 @@
   {@const sheet = ui.sheet}
   {#key sheet}
     {#if sheet.type === "add"}
-      <EntrySheet kind={sheet.kind} dateKey={sheet.dateKey} />
+      <EntrySheet kind={sheet.kind} dateKey={sheet.dateKey} only={sheet.only ?? false} />
     {:else if sheet.type === "editSleep"}
       <EntrySheet kind="sleep" dateKey={dayKey(new Date(sheet.session.startTime))} session={sheet.session} />
     {:else if sheet.type === "editFeed"}
@@ -93,7 +93,7 @@
     {:else if sheet.type === "editDiaper"}
       <EntrySheet kind="diaper" dateKey={dayKey(new Date(sheet.diaper.time))} diaper={sheet.diaper} focusNote={sheet.focusNote} />
     {:else if sheet.type === "bottle"}
-      <BottleSheet time={sheet.time} containerId={sheet.containerId ?? null} />
+      <BottleSheet time={sheet.time} containerId={sheet.containerId ?? null} addTo={sheet.addTo ?? null} />
     {:else if sheet.type === "pump"}
       <PumpSheet />
     {:else if sheet.type === "pumpSaved"}

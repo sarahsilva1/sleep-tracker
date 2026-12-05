@@ -3,6 +3,7 @@
   import Sheet from "./Sheet.svelte";
   import TimeChip from "./TimeChip.svelte";
   import Stepper from "./Stepper.svelte";
+  import KindChips from "./KindChips.svelte";
   import { appState } from "./appState.svelte";
   import { ui, type EntryKind } from "./ui.svelte";
   import { dayKey, dayStart } from "./days";
@@ -30,10 +31,11 @@
     feed?: Feed | null;
     diaper?: Diaper | null;
     focusNote?: boolean;
+    only?: boolean;
   } = $props();
 
   // Read once on purpose: this sheet is created fresh every time it opens.
-  const { kind: initialKind, dateKey, session = null, feed = null, diaper = null, focusNote = false } = untrack(() => ({
+  const { kind: initialKind, dateKey, session = null, feed = null, diaper = null, focusNote = false, only = false } = untrack(() => ({
     ...props,
   }));
 
@@ -109,20 +111,10 @@
   let note = $state(initialNote);
   let showNote = $state(focusNote || initialNote !== "");
 
-  const KINDS: { id: EntryKind; label: string; tone: string }[] = [
-    { id: "sleep", label: "Sleep", tone: "sleep" },
-    ...(child?.trackFeeds
-      ? ([
-          { id: "nursing", label: "Nursing", tone: "feed" },
-          { id: "bottle", label: "Bottle", tone: "feed" },
-        ] as const)
-      : []),
-    ...(child?.trackDiapers ? ([{ id: "diaper", label: "Diaper", tone: "diaper" }] as const) : []),
-  ];
-
   let tone = $derived(kind === "sleep" ? "sleep" : kind === "diaper" ? "diaper" : "feed");
 
   let title = $derived.by(() => {
+    if (only && kind === "nursing") return "Log a past feed";
     if (!editing) return `Add to ${dateKey === dayKey() ? "today" : formatDayTitle(dateKey)}`;
     if (kind === "sleep") return "Edit sleep";
     if (kind === "nursing") return "Edit nursing";
@@ -142,7 +134,8 @@
     error = "";
     if (next === "bottle") {
       // Bottles have their own sheet (bag choice, leftovers); hand over with the same time.
-      ui.open({ type: "bottle", time: base.toISOString() });
+      // It keeps this row of kinds, so the way back is the same tap as the way there.
+      ui.open({ type: "bottle", time: base.toISOString(), addTo: dateKey });
       return;
     }
     kind = next;
@@ -242,12 +235,8 @@
 <Sheet onClose={() => ui.close()}>
   <div class="serif head">{title}</div>
 
-  {#if !editing && KINDS.length > 1}
-    <div class="tchips">
-      {#each KINDS as k (k.id)}
-        <button class="tchip {k.tone}" aria-pressed={kind === k.id} onclick={() => pickKind(k.id)}>{k.label}</button>
-      {/each}
-    </div>
+  {#if !editing && !only}
+    <KindChips {kind} onPick={pickKind} />
   {/if}
 
   {#if kind === "sleep"}
