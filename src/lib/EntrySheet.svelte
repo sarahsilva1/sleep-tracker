@@ -7,6 +7,7 @@
   import { ui, type EntryKind } from "./ui.svelte";
   import { dayKey, dayStart } from "./days";
   import { formatDayTitle, oz } from "./format";
+  import { compactRange } from "./describe";
   import {
     addPastSleepSession,
     updateSleepSession,
@@ -20,7 +21,7 @@
     setDiaperDeleted,
     nursingSeconds,
   } from "./db";
-  import type { SleepSession, Feed, Diaper } from "./types";
+  import type { SleepSession, Feed, Diaper, Side } from "./types";
 
   let props: {
     kind: EntryKind;
@@ -57,12 +58,42 @@
   let sleepEnd = $state(session ? (session.endTime ?? "") : base.toISOString());
   const stillAsleep = session !== null && session.endTime === null;
 
-  // Nursing
-  const sides = feed && feed.kind === "nursing" ? nursingSeconds(feed) : { left: 600, right: 480 };
-  let feedStart = $state(feed?.startTime ?? new Date(base.getTime() - 18 * 60000).toISOString());
-  let leftMin = $state(Math.round(sides.left / 60));
-  let rightMin = $state(Math.round(sides.right / 60));
+  // Nursing (and the time of a bottle being edited)
+  const QUICK_MINUTES = [5, 10, 15, 20, 25, 30];
+  const SIDES: { id: Side; name: string }[] = [
+    { id: "left", name: "Left" },
+    { id: "right", name: "Right" },
+  ];
+  const sides = feed && feed.kind === "nursing" ? nursingSeconds(feed) : { left: 0, right: 0 };
+  let minutes = $state({ left: Math.round(sides.left / 60), right: Math.round(sides.right / 60) });
+  let firstSide = $state<Side | null>(feed?.firstSide ?? null);
   const nursingRunning = feed !== null && feed.kind === "nursing" && feed.endTime === null;
+  // The one time field holds either end of the feed. A feed added to today has usually
+  // just ended, so it starts as "Ended, now" and the start is worked out from the minutes.
+  let anchor = $state<"start" | "end">(!editing && dateKey === dayKey() ? "end" : "start");
+  let feedTime = $state(feed?.startTime ?? base.toISOString());
+  const shift = (iso: string, mins: number) => new Date(new Date(iso).getTime() + mins * 60000).toISOString();
+  let totalMin = $derived(minutes.left + minutes.right);
+  let feedStart = $derived(anchor === "start" ? feedTime : shift(feedTime, -totalMin));
+  let feedEnd = $derived(shift(feedStart, totalMin));
+  /** The side the feed started on: only a real choice when both sides have time. */
+  let startedOn = $derived<Side | null>(
+    minutes.left > 0 && minutes.right > 0 ? firstSide : minutes.left > 0 ? "left" : minutes.right > 0 ? "right" : null,
+  );
+
+  function setAnchor(next: "start" | "end") {
+    if (next === anchor) return;
+    // Keep the same feed on screen; only which end of it is being edited changes.
+    feedTime = next === "end" ? feedEnd : feedStart;
+    anchor = next;
+  }
+
+  function setMinutes(side: Side, value: number) {
+    const other = side === "left" ? "right" : "left";
+    // The side given time first is taken as the starting side; "First side" can correct it.
+    if (value > 0 && minutes[other] === 0) firstSide = side;
+    minutes[side] = value;
+  }
 
   // Bottle (editing an existing one; new bottles go through the bottle sheet)
   let amount = $state(feed?.amountOz ?? 3);
@@ -102,7 +133,7 @@
   let saveLabel = $derived.by(() => {
     if (editing) return "Save";
     if (kind === "sleep") return "Add sleep";
-    if (kind === "nursing") return `Add ${leftMin + rightMin} min of nursing`;
+    if (kind === "nursing") return totalMin > 0 ? `Add ${totalMin} min of nursing` : "Add nursing";
     if (kind === "diaper") return `Add ${diaperKind} diaper`;
     return "Next";
   });
@@ -135,30 +166,36 @@
         await addPastSleepSession(child.id, who, sleepStart, sleepEnd);
       }
     } else if (kind === "nursing") {
-      if (new Date(feedStart).getTime() > now) return void (error = "That time is in the future.");
-      if (!nursingRunning && leftMin + rightMin <= 0) return void (error = "Add some time on at least one side.");
-      saving = true;
-      if (feed) {
-        if (nursingRunning) {
-          await updateFeed(feed.id, { startTime: feedStart, note: note.trim() || null });
-        } else {
-          const end = new Date(new Date(feedStart).getTime() + (leftMin + rightMin) * 60000).toISOString();
+      if (nursingRunning && feed) {
+        if (new Date(feedTime).getTime() > now) return void (error = "That time is in the future.");
+        saving = true;
+        await updateFeed(feed.id, { startTime: feedTime, note: note.trim() || null });
+      } else {
+        if (totalMin <= 0) return void (error = "Choose how many minutes on at least one side.");
+        if (new Date(feedStart).getTime() > now) return void (error = "That time is in the future.");
+        // A minute's grace, so "ended now" still saves if the sheet sat open for a moment.
+        if (new Date(feedEnd).getTime() > now + 60000) {
+          return void (error = "That would end in the future. Check the time or the minutes.");
+        }
+        saving = true;
+        if (feed) {
           await updateFeed(feed.id, {
             startTime: feedStart,
-            endTime: end,
-            leftSeconds: leftMin * 60,
-            rightSeconds: rightMin * 60,
-            firstSide: leftMin > 0 && feed.firstSide !== "right" ? "left" : rightMin > 0 ? "right" : "left",
+            endTime: feedEnd,
+            leftSeconds: minutes.left * 60,
+            rightSeconds: minutes.right * 60,
+            firstSide: startedOn,
             note: note.trim() || null,
           });
+        } else {
+          const created = await addPastNursing(child.id, who, feedStart, minutes.left, minutes.right, startedOn);
+          if (note.trim()) await updateFeed(created.id, { note: note.trim() });
         }
-      } else {
-        await addPastNursing(child.id, who, feedStart, leftMin, rightMin);
       }
     } else if (kind === "bottle" && feed) {
-      if (new Date(feedStart).getTime() > now) return void (error = "That time is in the future.");
+      if (new Date(feedTime).getTime() > now) return void (error = "That time is in the future.");
       saving = true;
-      await updateFeed(feed.id, { startTime: feedStart, endTime: feedStart, amountOz: amount, note: note.trim() || null });
+      await updateFeed(feed.id, { startTime: feedTime, endTime: feedTime, amountOz: amount, note: note.trim() || null });
     } else if (kind === "diaper") {
       if (new Date(diaperTime).getTime() > now) return void (error = "That time is in the future.");
       saving = true;
@@ -227,26 +264,67 @@
       {/if}
     </div>
   {:else if kind === "nursing"}
-    <div class="set">
-      <div>Started</div>
-      <TimeChip value={feedStart} label="Started" withDate onChange={(v) => (feedStart = v)} />
-    </div>
     {#if nursingRunning}
+      <div class="set">
+        <div>Started</div>
+        <TimeChip value={feedTime} label="Started" withDate onChange={(v) => (feedTime = v)} />
+      </div>
       <div class="set"><div>Sides</div><span class="v">Timer still running</span></div>
     {:else}
-      <div class="set">
-        <div>Left side</div>
-        <Stepper mini label="left side minutes" value={leftMin} max={120} text="{leftMin} min" onChange={(v) => (leftMin = v)} />
+      <div class="set timerow">
+        <div class="seg sm" role="group" aria-label="Which time to enter">
+          <button aria-pressed={anchor === "start"} onclick={() => setAnchor("start")}>Started</button>
+          <button aria-pressed={anchor === "end"} onclick={() => setAnchor("end")}>Ended</button>
+        </div>
+        <TimeChip
+          value={feedTime}
+          label={anchor === "start" ? "Started" : "Ended"}
+          withDate={editing || dateKey !== dayKey()}
+          onChange={(v) => (feedTime = v)}
+        />
       </div>
-      <div class="set">
-        <div>Right side</div>
-        <Stepper mini label="right side minutes" value={rightMin} max={120} text="{rightMin} min" onChange={(v) => (rightMin = v)} />
-      </div>
+      {#each SIDES as side (side.id)}
+        <div class="sideblock">
+          <div class="set">
+            <div>{side.name} side</div>
+            <Stepper
+              mini
+              label="{side.id} side minutes"
+              value={minutes[side.id]}
+              max={120}
+              text="{minutes[side.id]} min"
+              onChange={(v) => setMinutes(side.id, v)}
+            />
+          </div>
+          <div class="mchips" role="group" aria-label="{side.name} side, quick minutes">
+            {#each QUICK_MINUTES as m (m)}
+              <button
+                class="tchip feed"
+                aria-label="{side.name} side, {m} minutes"
+                aria-pressed={minutes[side.id] === m}
+                onclick={() => setMinutes(side.id, minutes[side.id] === m ? 0 : m)}>{m}</button
+              >
+            {/each}
+          </div>
+        </div>
+      {/each}
+      {#if minutes.left > 0 && minutes.right > 0}
+        <div class="set">
+          <div>First side</div>
+          <div class="seg sm" role="group" aria-label="Side the feed started on">
+            <button aria-pressed={firstSide === "left"} onclick={() => (firstSide = "left")}>Left</button>
+            <button aria-pressed={firstSide === "right"} onclick={() => (firstSide = "right")}>Right</button>
+          </div>
+        </div>
+      {/if}
+      {#if totalMin > 0}
+        <p class="range">{compactRange(feedStart, feedEnd)}</p>
+      {/if}
     {/if}
   {:else if kind === "bottle"}
     <div class="set">
       <div>Time</div>
-      <TimeChip value={feedStart} label="Time" withDate onChange={(v) => (feedStart = v)} />
+      <TimeChip value={feedTime} label="Time" withDate onChange={(v) => (feedTime = v)} />
     </div>
     <div class="lab">Amount drunk</div>
     <Stepper
@@ -297,6 +375,36 @@
   }
   .kindseg {
     margin-top: 12px;
+  }
+  /* When a date is shown too, the fields drop to their own line instead of running off the sheet. */
+  .timerow {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .timerow :global(.when) {
+    margin-left: auto;
+  }
+  /* A side's row and its quick-minute buttons read as one block. */
+  .sideblock {
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 12px;
+  }
+  .sideblock .set {
+    border-bottom: 0;
+  }
+  .mchips {
+    display: flex;
+    gap: 6px;
+  }
+  .mchips .tchip {
+    height: 40px;
+    font-size: 15px;
+  }
+  .range {
+    margin-top: 12px;
+    font-size: 14px;
+    color: var(--muted);
+    text-align: center;
   }
   .notebox {
     margin-top: 12px;

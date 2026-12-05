@@ -8,12 +8,10 @@
     startNursing,
     tapNursingSide,
     finishNursing,
-    logQuickNursing,
-    setNursingSides,
     setFeedDeleted,
     nursingSeconds,
-    db,
   } from "./db";
+  import { dayKey } from "./days";
   import TimeChip from "./TimeChip.svelte";
   import { agoText, formatClock, formatTime, minutesLabel } from "./format";
   import { feedTitle } from "./describe";
@@ -37,7 +35,7 @@
   let timerOpen = $state(false);
   let busy = $state(false);
   let snoozedUntil = $state(0);
-  const note = new SavedNote<{ text: string; id: string; kind: "quick" | "cancelled" }>();
+  const note = new SavedNote<{ text: string; id: string }>();
 
   // If a timer is running (started here or on the other phone), the card shows it.
   let showTimer = $derived(timerOpen || running !== null);
@@ -84,41 +82,26 @@
     if (running) {
       const id = running.id;
       await setFeedDeleted(id, true);
-      note.show({ text: "Timer cancelled. Nothing was saved.", id, kind: "cancelled" });
+      note.show({ text: "Timer cancelled. Nothing was saved.", id });
       await appState.changed(child.id);
     }
     timerOpen = false;
   }
 
-  async function logTen() {
-    if (!child || busy) return;
-    busy = true;
-    const feed = await logQuickNursing(child.id, appState.deviceCaregiverId, 10);
+  /** A feed that is already over: straight to the sheet for entering it, set to nursing, ended now. */
+  function logPast() {
     timerOpen = false;
-    note.show({ text: `Saved 10 min of nursing, ended ${formatTime(feed.endTime!)}`, id: feed.id, kind: "quick" });
-    await appState.changed(child.id);
-    busy = false;
+    note.clear();
+    ui.open({ type: "add", kind: "nursing", dateKey: dayKey() });
   }
 
-  async function setSides(sides: Side | "both") {
-    if (!note.current || !child) return;
-    await setNursingSides(note.current.id, sides);
-    await appState.changed(child.id);
-  }
-
+  /** Brings back a timer that was cancelled by mistake. */
   async function undo() {
     const n = note.current;
     if (!n || !child) return;
-    // Undoing a quick log removes it; undoing a cancel brings the timer back.
-    await setFeedDeleted(n.id, n.kind === "quick");
+    await setFeedDeleted(n.id, false);
     note.clear();
     await appState.changed(child.id);
-  }
-
-  async function editNoted() {
-    if (!note.current) return;
-    const feed = await db.feeds.get(note.current.id);
-    if (feed) ui.open({ type: "editFeed", feed });
   }
 
   // "It ended earlier": pick the real end time, then save.
@@ -178,7 +161,7 @@
         {#if running}
           <button class="btn solid" disabled={busy} onclick={done}>Done</button>
         {:else}
-          <button class="btn" disabled={busy} onclick={logTen}>Log 10 min</button>
+          <button class="btn" disabled={busy} onclick={logPast}>Log a past feed</button>
         {/if}
       </div>
 
@@ -200,7 +183,7 @@
         </div>
       {:else}
         <p class="hint">
-          {running ? "Tap a side to switch to it or pause." : "Feed already over? Use Log 10 min."}
+          {running ? "Tap a side to switch to it or pause." : "Feed already over? Log it as a past feed."}
         </p>
       {/if}
     {:else}
@@ -225,12 +208,6 @@
       <div class="note" role="status">
         <div class="nt">{note.current.text}</div>
         <div class="nchips">
-          {#if note.current.kind === "quick"}
-            <button class="nchip" onclick={() => setSides("left")}>Left</button>
-            <button class="nchip" onclick={() => setSides("right")}>Right</button>
-            <button class="nchip" onclick={() => setSides("both")}>Both</button>
-            <button class="nchip" onclick={editNoted}>Edit</button>
-          {/if}
           <button class="nchip end" onclick={undo}>Undo</button>
         </div>
       </div>

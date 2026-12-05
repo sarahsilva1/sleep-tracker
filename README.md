@@ -13,9 +13,11 @@ to four children's data — no accounts, no ads, no clutter.
     asleep. When a child's sleep starts looking regular, the card offers to
     turn predictions on.
   - *Feeds*: **Nurse** opens a timer with a separate time for each side
-    (tap a side to switch or pause), or logs a quick 10 minutes for a feed
-    that is already over. A timer left running for 45 minutes asks whether
-    it should have ended. **Bottle** logs pumped milk or formula.
+    (tap a side to switch or pause). For a feed that is already over,
+    **Log a past feed** takes the minutes on each side from quick buttons
+    and either the time it ended (now, unless changed) or the time it
+    started. A timer left running for 45 minutes asks whether it should
+    have ended. **Bottle** logs pumped milk or formula.
   - *Diapers*: one-tap **Wet** or **Dirty**, with an optional note.
   - One-tap logs save immediately and show a short note with Undo and edit.
 - **History**: a week chart, and a day view with either a top-to-bottom

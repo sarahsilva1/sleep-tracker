@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { db, createChild, startNursing, tapNursingSide, finishNursing, logQuickNursing, setNursingSides, nursingSeconds, feedDurationSeconds } from "../db";
+import { db, createChild, startNursing, tapNursingSide, finishNursing, addPastNursing, nursingSeconds, feedDurationSeconds } from "../db";
 import { summarizeDay, sessionsTouchingDay } from "../events";
 import { dailyStats, averages } from "../trends";
 import { dayKey, dayStart } from "../days";
@@ -99,16 +99,14 @@ describe("nursing timer", () => {
     expect(paused.endTime).toBeNull();
   });
 
-  it("logs a 10-minute feed ending now and can assign its sides afterwards", async () => {
+  it("adds a past feed with the time on each side and the side it started on", async () => {
     const child = await createChild("Baby", "2026-10-20");
-    const feed = await logQuickNursing(child.id, null, 10, "2026-11-17T07:51:00.000Z");
-    expect(feed.startTime).toBe("2026-11-17T07:41:00.000Z");
-    expect(feedDurationSeconds(feed)).toBe(600);
-    await setNursingSides(feed.id, "both");
-    const both = (await db.feeds.get(feed.id))!;
-    expect([both.leftSeconds, both.rightSeconds]).toEqual([300, 300]);
-    await setNursingSides(feed.id, "right");
-    const right = (await db.feeds.get(feed.id))!;
-    expect([right.leftSeconds, right.rightSeconds, right.firstSide]).toEqual([0, 600, "right"]);
+    const feed = await addPastNursing(child.id, null, "2026-11-17T07:41:00.000Z", 10, 5, "right");
+    expect(feed.endTime).toBe("2026-11-17T07:56:00.000Z");
+    expect([feed.leftSeconds, feed.rightSeconds, feed.firstSide]).toEqual([600, 300, "right"]);
+    expect(feedDurationSeconds(feed)).toBe(900);
+    // With one side only, the starting side is that side.
+    const oneSide = await addPastNursing(child.id, null, "2026-11-17T09:00:00.000Z", 0, 12);
+    expect(oneSide.firstSide).toBe("right");
   });
 });

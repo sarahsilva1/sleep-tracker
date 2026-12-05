@@ -542,39 +542,14 @@ export async function finishNursing(id: string, endTime: string = nowIso()): Pro
   });
 }
 
-/** A nursing session with no live timing: `minutes` long, ending at `endTime`. Sides can be set afterwards. */
-export async function logQuickNursing(
-  childId: string,
-  loggedBy: string | null,
-  minutes = 10,
-  endTime: string = nowIso(),
-): Promise<Feed> {
-  const start = new Date(new Date(endTime).getTime() - minutes * 60000).toISOString();
-  const feed: Feed = { ...blankFeed(childId, loggedBy), startTime: start, endTime };
-  await db.feeds.put(feed);
-  return feed;
-}
-
-/** Splits an untimed feed's length across the chosen side(s). */
-export async function setNursingSides(id: string, sides: Side | "both"): Promise<void> {
-  const feed = await db.feeds.get(id);
-  if (!feed || !feed.endTime) return;
-  const total = Math.round((new Date(feed.endTime).getTime() - new Date(feed.startTime).getTime()) / 1000);
-  const half = Math.round(total / 2);
-  await db.feeds.update(id, {
-    leftSeconds: sides === "left" ? total : sides === "both" ? half : 0,
-    rightSeconds: sides === "right" ? total : sides === "both" ? total - half : 0,
-    firstSide: sides === "right" ? "right" : "left",
-    ...stamp(),
-  });
-}
-
+/** A nursing session entered after the fact. `firstSide` only needs giving when both sides have time. */
 export async function addPastNursing(
   childId: string,
   loggedBy: string | null,
   startTime: string,
   leftMinutes: number,
   rightMinutes: number,
+  firstSide?: Side | null,
 ): Promise<Feed> {
   const totalMs = (leftMinutes + rightMinutes) * 60000;
   const feed: Feed = {
@@ -583,7 +558,7 @@ export async function addPastNursing(
     endTime: new Date(new Date(startTime).getTime() + totalMs).toISOString(),
     leftSeconds: leftMinutes * 60,
     rightSeconds: rightMinutes * 60,
-    firstSide: leftMinutes > 0 ? "left" : rightMinutes > 0 ? "right" : null,
+    firstSide: firstSide !== undefined ? firstSide : leftMinutes > 0 ? "left" : rightMinutes > 0 ? "right" : null,
   };
   await db.feeds.put(feed);
   return feed;
