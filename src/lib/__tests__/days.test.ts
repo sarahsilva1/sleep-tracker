@@ -126,6 +126,10 @@ describe("nursing timer", () => {
     expect(feed.endTime).toBe("2026-11-17T07:56:00.000Z");
     expect([feed.leftSeconds, feed.rightSeconds, feed.firstSide]).toEqual([600, 300, "right"]);
     expect(feedDurationSeconds(feed)).toBe(900);
+    // A feed with a break in it: 16 minutes of nursing inside a 22-minute session.
+    const paused = await addPastNursing(child.id, null, "2026-11-17T10:00:00.000Z", 9, 7, "left", "2026-11-17T10:22:00.000Z");
+    expect(paused.endTime).toBe("2026-11-17T10:22:00.000Z");
+    expect(feedDurationSeconds(paused)).toBe(960);
     // With one side only, the starting side is that side.
     const oneSide = await addPastNursing(child.id, null, "2026-11-17T09:00:00.000Z", 0, 12);
     expect(oneSide.firstSide).toBe("right");

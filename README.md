@@ -20,9 +20,11 @@ to four children's data — no accounts, no ads, no clutter.
     that device.
   - *Feeds*: **Nurse** opens a timer with a separate time for each side
     (tap a side to switch or pause). For a feed that is already over,
-    **Log a past feed** takes its start and end times, a slider that
-    divides that time between the sides, and which side came first. A
-    timer left running for 45 minutes asks whether it should have ended.
+    **Log a past feed** takes its start and end times, the nursing time
+    (less than start to end when there was a break), a slider that divides
+    it between the sides, and which side came first. A timer left paused
+    for 5 minutes asks whether the feed is still going, and one left
+    running for 45 minutes asks whether it should have ended.
     **Bottle** logs pumped milk or formula.
   - *Diapers*: one-tap **Wet** or **Dirty**, with an optional note.
   - One-tap logs save immediately and show a short note with Undo and edit.

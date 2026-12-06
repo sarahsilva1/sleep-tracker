@@ -20,6 +20,8 @@
   /** A timer left running this long gets a gentle "Still nursing?" check. */
   const STILL_NURSING_AFTER_MS = 45 * 60 * 1000;
   const SNOOZE_MS = 15 * 60 * 1000;
+  /** A timer left paused this long asks whether the feed is still going, in case it was never unpaused. */
+  const PAUSED_CHECK_AFTER_MS = 5 * 60 * 1000;
 
   let child = $derived(appState.selectedChild);
   let feeds = $derived(appState.selectedFeeds);
@@ -45,6 +47,19 @@
       clock.now.getTime() - new Date(running.startTime).getTime() > STILL_NURSING_AFTER_MS &&
       clock.now.getTime() > snoozedUntil,
   );
+
+  // Pausing is the last change made to a paused timer, so its "last changed" time is when the pause began.
+  let pausedSince = $derived(running && running.activeSide === null ? new Date(running.updatedAt) : null);
+  let askPaused = $derived(pausedSince !== null && clock.now.getTime() - pausedSince.getTime() >= PAUSED_CHECK_AFTER_MS);
+
+  /** The feed was over when the timer was paused: end it then, not now. */
+  async function endedAtPause() {
+    if (!child || !running || !pausedSince || busy) return;
+    busy = true;
+    await finishNursing(running.id, pausedSince.toISOString());
+    await appState.changed(child.id);
+    busy = false;
+  }
 
   let lastDetail = $derived.by(() => {
     if (!last) return "";
@@ -166,7 +181,16 @@
         {/if}
       </div>
 
-      {#if askStillNursing && running}
+      {#if askPaused && running && pausedSince}
+        <div class="note" role="status">
+          <div class="nt">Paused since {formatTime(pausedSince)}. Still nursing?</div>
+          <div class="nchips">
+            <button class="nchip" disabled={busy} onclick={() => tapSide("left")}>Left</button>
+            <button class="nchip" disabled={busy} onclick={() => tapSide("right")}>Right</button>
+            <button class="nchip end" disabled={busy} onclick={endedAtPause}>Ended at {formatTime(pausedSince)}</button>
+          </div>
+        </div>
+      {:else if askStillNursing && running}
         <div class="note" role="status">
           <div class="nt">Still nursing? This timer started at {formatTime(running.startTime)}.</div>
           <div class="nchips">

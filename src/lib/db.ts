@@ -573,12 +573,14 @@ export async function addPastNursing(
   leftMinutes: number,
   rightMinutes: number,
   firstSide?: Side | null,
+  /** Later than start plus the side minutes when the feed had a break in it. */
+  endTime?: string,
 ): Promise<Feed> {
   const totalMs = (leftMinutes + rightMinutes) * 60000;
   const feed: Feed = {
     ...blankFeed(childId, loggedBy),
     startTime,
-    endTime: new Date(new Date(startTime).getTime() + totalMs).toISOString(),
+    endTime: endTime ?? new Date(new Date(startTime).getTime() + totalMs).toISOString(),
     leftSeconds: leftMinutes * 60,
     rightSeconds: rightMinutes * 60,
     firstSide: firstSide !== undefined ? firstSide : leftMinutes > 0 ? "left" : rightMinutes > 0 ? "right" : null,

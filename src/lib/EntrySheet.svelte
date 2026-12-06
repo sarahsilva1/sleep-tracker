@@ -72,10 +72,12 @@
   const was = feed && feed.kind === "nursing" ? nursingSeconds(feed) : { left: 0, right: 0 };
   const wasMin = { left: Math.round(was.left / 60), right: Math.round(was.right / 60) };
   const wasTotal = wasMin.left + wasMin.right;
-  // A timed feed with pauses nursed for less than its start-to-end span. That total is kept,
-  // and the slider only moves it between sides, until one of the times is changed.
-  let keepTotal = $state(wasTotal > 0);
-  let totalMin = $derived(keepTotal ? wasTotal : Math.max(0, spanMin));
+  // A feed with a pause in it nursed for less than its start-to-end length, so the nursing
+  // time is its own number. Without a pause it simply follows the start and end.
+  let followsSpan = $state(untrack(() => wasTotal === 0 || spanMin - wasTotal <= 1));
+  let nursedMin = $state(wasTotal);
+  let totalMin = $derived(followsSpan ? Math.max(0, spanMin) : Math.min(nursedMin, Math.max(0, spanMin)));
+  let pausedMin = $derived(Math.max(0, spanMin - totalMin));
   /** The left side's share of the feed, 0 to 1. Kept as a share so it survives a change of times. */
   let share = $state(wasTotal > 0 ? wasMin.left / wasTotal : 0.5);
   let leftMin = $derived(Math.round(totalMin * share));
@@ -97,7 +99,13 @@
   function setFeedTime(which: "start" | "end", iso: string) {
     if (which === "start") feedStart = iso;
     else feedEnd = iso;
-    keepTotal = false;
+    timingTouched = true;
+  }
+
+  function setNursed(minutes: number) {
+    nursedMin = minutes;
+    // Back up to the full length means there is no pause any more.
+    followsSpan = minutes >= spanMin;
     timingTouched = true;
   }
 
@@ -200,7 +208,7 @@
             note: note.trim() || null,
           });
         } else {
-          const created = await addPastNursing(child.id, who, feedStart, leftMin, rightMin, startedOn);
+          const created = await addPastNursing(child.id, who, feedStart, leftMin, rightMin, startedOn, feedEnd);
           if (note.trim()) await updateFeed(created.id, { note: note.trim() });
         }
       }
@@ -294,9 +302,22 @@
         {#if spanMin <= 0}
           <p class="splitlab">The end needs to be after the start.</p>
         {:else}
-          <p class="splitlab">
-            {totalMin} min{keepTotal && totalMin < spanMin ? " of nursing" : ""}, split between sides
-          </p>
+          <div class="nursed">
+            <div>
+              Nursing time
+              {#if pausedMin > 0}<small>of {spanMin} min from start to end</small>{/if}
+            </div>
+            <Stepper
+              mini
+              label="nursing minutes"
+              value={totalMin}
+              min={1}
+              max={spanMin}
+              text="{totalMin} min"
+              onChange={setNursed}
+            />
+          </div>
+          <p class="splitlab">Split between sides</p>
           <div class="ends">
             <div><span>Left</span> <b class="serif">{leftMin} min</b></div>
             <div><b class="serif">{rightMin} min</b> <span>Right</span></div>
@@ -387,6 +408,22 @@
   .split {
     padding: 14px 0 12px;
     border-bottom: 1px solid var(--line);
+  }
+  .nursed {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 16px;
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .nursed small {
+    display: block;
+    font-size: 13px;
+    color: var(--muted);
+    margin-top: 3px;
   }
   .splitlab {
     font-size: 14px;
