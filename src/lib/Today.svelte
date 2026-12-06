@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import SyncBanner from "./SyncBanner.svelte";
+  import SleepPaceBanner from "./SleepPaceBanner.svelte";
   import SleepCard from "./SleepCard.svelte";
   import FeedCard from "./FeedCard.svelte";
   import DiaperCard from "./DiaperCard.svelte";
@@ -26,6 +27,7 @@
   {#if appState.selectedChild}
     <!-- Remounted per child so a half-open timer or a saved note never carries over to the other child. -->
     {#key appState.selectedChildId}
+      <SleepPaceBanner />
       <SleepCard />
       {#if appState.selectedChild.trackFeeds}<FeedCard />{/if}
       {#if appState.selectedChild.trackDiapers}<DiaperCard />{/if}

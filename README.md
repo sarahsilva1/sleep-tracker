@@ -12,6 +12,12 @@ to four children's data — no accounts, no ads, no clutter.
     to wake near…" while asleep; with them off it shows only time awake or
     asleep. When a child's sleep starts looking regular, the card offers to
     turn predictions on.
+  - *Sleep, compared with usual*: after 7 AM, a banner appears only when
+    sleep so far today is well off the average by the same time of day over
+    the previous week: a bit less (1h 30m behind), significantly less
+    (2h 30m), a bit more (2h ahead) or significantly more (3h). It needs
+    three earlier days to compare with, and **×** hides it for an hour on
+    that device.
   - *Feeds*: **Nurse** opens a timer with a separate time for each side
     (tap a side to switch or pause). For a feed that is already over,
     **Log a past feed** takes its start and end times, a slider that
@@ -63,7 +69,8 @@ The tests run against an in-memory IndexedDB and a fake cloud
 (`src/lib/__tests__/fakeCloud.ts`), never the real database. They cover the
 sync rules, the local database upgrade, milk expiry and bag bookkeeping,
 the midnight day split, the nursing timer, the Huckleberry import,
-duplicate clean-up, caregiver names and the predictions offer.
+duplicate clean-up, caregiver names, the predictions offer and the
+sleep-compared-with-usual banner.
 
 ## Deployment
 
