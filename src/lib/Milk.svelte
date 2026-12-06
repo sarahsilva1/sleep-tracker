@@ -67,6 +67,7 @@
           <button class="btn solid feed" onclick={() => ui.open({ type: "bottle", containerId: bag.id })}>Feed</button>
         {/if}
         <button class="btn milk" disabled={!canFreeze(bag, windows, clock.now)} onclick={() => freeze(bag)}>Freeze</button>
+        <button class="btn milk" onclick={() => ui.open({ type: "editBag", containerId: bag.id })}>Edit</button>
         <button class="btn danger" onclick={() => discard(bag)}>Discard</button>
       </div>
       {#if !canFreeze(bag, windows, clock.now) && bag.location === "fridge"}
@@ -172,8 +173,14 @@
   .acts {
     margin-top: 0;
   }
+  /* Four actions share the row, so they sit a little tighter than buttons elsewhere. */
+  .acts {
+    gap: 6px;
+  }
   .acts .btn {
     height: 42px;
+    padding: 0 6px;
+    font-size: 15px;
   }
   .why {
     margin: 8px 2px 0;

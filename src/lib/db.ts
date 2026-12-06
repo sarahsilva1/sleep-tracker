@@ -719,7 +719,7 @@ export async function setContainerDiscarded(id: string, discarded: boolean): Pro
 
 export async function updateContainer(
   id: string,
-  patch: Partial<Pick<MilkContainer, "originalOz" | "pumpedAt">>,
+  patch: Partial<Pick<MilkContainer, "originalOz" | "pumpedAt" | "frozenAt">>,
 ): Promise<void> {
   await db.containers.update(id, { ...patch, ...stamp() });
   await recomputeContainer(id);

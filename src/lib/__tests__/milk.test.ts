@@ -9,6 +9,7 @@ import {
   freezeContainer,
   setContainerDiscarded,
   setPumpDeleted,
+  updateContainer,
 } from "../db";
 import { bagLabel, canFreeze, expiryOf, isExpired, lastDayBags, milkNeedsAttention, storedBags } from "../milk";
 
@@ -94,6 +95,27 @@ describe("milk bags", () => {
     expect(restored.amountOz).toBe(5);
     expect(restored.lastFedAt).toBeNull();
     expect(restored.location).toBe("freezer"); // untouched again, so back where it was
+  });
+
+  it("corrects a bag's amount and pumped time, keeping what was already fed from it", async () => {
+    const child = await createChild("Baby", "2026-10-20");
+    // Logged as 1 oz in the freezer; it was really 2 oz.
+    const [frozen] = await addPump(1, 1, "freezer", null, "2026-11-20T15:00:00.000Z");
+    await updateContainer(frozen.id, { originalOz: 2 });
+    const fixed = (await db.containers.get(frozen.id))!;
+    expect([fixed.originalOz, fixed.amountOz, fixed.location, fixed.status]).toEqual([2, 2, "freezer", "stored"]);
+    expect(fixed.dirty).toBe(1);
+
+    // A bag already fed from: 4 oz logged, 3 oz fed, really 5 oz, so 2 oz is left.
+    const [opened] = await addPump(4, 1, "fridge", null, "2026-11-17T06:00:00.000Z");
+    await addBottle(child.id, null, "2026-11-17T08:00:00.000Z", "pumped", 3, opened.id);
+    await updateContainer(opened.id, { originalOz: 5 });
+    expect((await db.containers.get(opened.id))!.amountOz).toBe(2);
+
+    // The fridge time follows a corrected pumped time.
+    const [fresh] = await addPump(3, 1, "fridge", null, "2026-11-17T06:00:00.000Z");
+    await updateContainer(fresh.id, { pumpedAt: "2026-11-16T06:00:00.000Z" });
+    expect(expiryOf((await db.containers.get(fresh.id))!, windows).toISOString()).toBe("2026-11-20T06:00:00.000Z");
   });
 
   it("flags the Milk tab for a bag on its last fridge day or an expired bag, and not otherwise", async () => {

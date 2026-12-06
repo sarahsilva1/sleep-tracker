@@ -35,7 +35,9 @@ to four children's data — no accounts, no ads, no clutter.
   what is left in each bag and when it expires in the fridge, in the
   freezer, or once opened. The bottle sheet suggests the soonest-to-expire
   bag but logs nothing until the button naming the bag is tapped. Bags on
-  their last fridge day get a "freeze or use today" prompt.
+  their last fridge day get a "freeze or use today" prompt. A bag's amount
+  and pumped time can be corrected with **Edit**; what was already fed
+  from it stays fed.
 - **Trends**: daily sleep, feeds and diapers over a week or a month.
 - **Settings**: per-child predictions and which cards to show, how long
   milk keeps, backup, caregivers and sync.
