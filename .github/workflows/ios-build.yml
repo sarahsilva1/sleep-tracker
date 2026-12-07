@@ -70,6 +70,31 @@ jobs:
           sleep 5
           xcrun simctl io "$UDID" screenshot shots/dark.png
           echo "::notice title=Simulator::$(xcrun simctl list devices booted | grep Booted | head -n 1 | xargs)"
+      - name: Read the text on each screenshot
+        # A blank or crashed app would still produce a screenshot, so the words on screen are
+        # read back (with the Mac's built-in text recognition) and noted on the run.
+        run: |
+          cat > "$RUNNER_TEMP/ocr.swift" <<'SWIFT'
+          import AppKit
+          import Vision
+
+          let url = URL(fileURLWithPath: CommandLine.arguments[1])
+          guard let image = NSImage(contentsOf: url),
+                let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+              print("could not open the image")
+              exit(1)
+          }
+          let request = VNRecognizeTextRequest()
+          request.recognitionLevel = .accurate
+          try VNImageRequestHandler(cgImage: cg).perform([request])
+          let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+          print(lines.isEmpty ? "(no text found)" : lines.joined(separator: " | "))
+          SWIFT
+          for shot in light dark; do
+            TEXT=$(swift "$RUNNER_TEMP/ocr.swift" "shots/$shot.png" 2>&1 | tail -n 1)
+            echo "$shot: $TEXT"
+            echo "::notice title=On screen ($shot)::$TEXT"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
