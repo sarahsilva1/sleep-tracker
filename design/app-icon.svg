@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- The iPhone app icon. iOS rounds the corners itself, so this is a full square with no transparency. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fdf9f1"/>
+      <stop offset="1" stop-color="#f1e7d6"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <!--mark: a crescent moon in the app's sleep green, with the "sweet spot" in feed peach resting in its curve-->
+  <path d="M 476.2 245.7 A 285 285 0 1 0 772.1 600.7 A 232 232 0 0 1 476.2 245.7 Z" fill="#3c6a4b"/>
+  <circle cx="650" cy="398" r="84" fill="#e59464"/>
+  <!--/mark-->
+</svg>

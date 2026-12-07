@@ -780,3 +780,17 @@ textarea {
     animation: none !important;
   }
 }
+
+/* --- Inside the iPhone app --- */
+
+/* Buttons and labels are not text to select or long-press, as they would be on a web page. */
+html.native {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+html.native input,
+html.native textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}

@@ -91,6 +91,34 @@ A browser treats those two addresses as two separate apps: each keeps its
 own copy of the data, even on the same phone, and each has to join the
 family with its own sync code. Pick one address and use it on every device.
 
+## iPhone app
+
+The same app also runs inside a native iPhone shell ([Capacitor](https://capacitorjs.com)),
+for installing through TestFlight. The Xcode project is in `ios/`; nothing in
+it is needed for the web app.
+
+- `npm run build:native` builds the web files into `dist-native/`: the same
+  code, without the service worker and web manifest (the files are already
+  on the phone, and updates arrive through TestFlight).
+- `npm run ios:sync` does that and copies the result into the Xcode project.
+  Run it after every change to the app before building in Xcode.
+- `npm run ios:open` opens the project in Xcode (Mac only).
+
+Building needs a Mac with Xcode and Node 24 or newer. The app's identifier
+is `io.github.sarahsilva1.sweetspot` (in `capacitor.config.ts` and the Xcode
+project); it has to match the App ID registered with Apple and cannot be
+changed after the first upload. It supports iPhone in portrait, iOS 16 and
+later. The icon is drawn in `design/app-icon.svg`.
+
+Inside the iPhone app, exporting a backup or spreadsheet opens the share
+sheet (Save to Files, AirDrop, Mail) instead of downloading. The app keeps
+its own data, separate from either web address: bring existing data in
+with a sync code or a backup file.
+
+The **iOS build check** workflow (`.github/workflows/ios-build.yml`) builds
+the app for the simulator on a Mac runner whenever `ios/` changes, starts
+it, and saves screenshots. It signs nothing and uploads nothing to Apple.
+
 ## Data on each device
 
 Entries are saved first in the browser's own database for the site

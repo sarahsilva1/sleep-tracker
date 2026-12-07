@@ -1,0 +1,80 @@
+name: iOS build check
+
+# Builds the iPhone app for the simulator on a Mac runner, starts it, and saves
+# screenshots. It proves the Xcode project still compiles and the app opens; it
+# does not sign anything or upload to Apple.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - claude/clever-sagan-ht3gge
+      - main
+    paths:
+      - "ios/**"
+      - "capacitor.config.ts"
+      - ".github/workflows/ios-build.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build the web files and copy them into the iOS project
+        run: npm run ios:sync
+      - name: Xcode version
+        run: |
+          xcodebuild -version
+          echo "::notice title=Built with::$(xcodebuild -version | tr '\n' ' ') on $(sw_vers -productName) $(sw_vers -productVersion)"
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build 2>&1 | tee build.log | tail -n 60 || {
+              # Surface the compiler's own error lines where they can be read without opening the log.
+              grep -E "error:|error :|BUILD FAILED|xcodebuild: error" build.log | sort -u | head -n 9 | sed 's/^/::error title=Xcode::/'
+              exit 1
+            }
+      - name: Start the app in a simulator and take screenshots
+        run: |
+          APP="build/Build/Products/Debug-iphonesimulator/App.app"
+          ls "$APP" >/dev/null
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[x for k in sorted(d, reverse=True) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')]; print(c[0]['udid'])")
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p shots
+          xcrun simctl launch "$UDID" io.github.sarahsilva1.sweetspot
+          sleep 20
+          xcrun simctl io "$UDID" screenshot shots/light.png
+          xcrun simctl ui "$UDID" appearance dark
+          sleep 5
+          xcrun simctl io "$UDID" screenshot shots/dark.png
+          echo "::notice title=Simulator::$(xcrun simctl list devices booted | grep Booted | head -n 1 | xargs)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-build
+          path: |
+            shots
+            build.log
+          retention-days: 14

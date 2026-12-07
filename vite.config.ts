@@ -7,11 +7,16 @@ import { VitePWA } from "vite-plugin-pwa";
 const base = process.env.GITHUB_PAGES ? "/sleep-tracker/" : "/";
 
 // https://vite.dev/config/
-export default defineConfig({
-  base,
+// `--mode native` builds the copy that ships inside the iPhone app: its own
+// folder, and no service worker or web manifest, since the app's files are
+// already on the device and updates arrive through the App Store or TestFlight.
+export default defineConfig(({ mode }) => ({
+  base: mode === "native" ? "/" : base,
+  build: { outDir: mode === "native" ? "dist-native" : "dist" },
   plugins: [
     svelte(),
     VitePWA({
+      disable: mode === "native",
       registerType: "autoUpdate",
       includeAssets: ["favicon.svg", "icons/apple-touch-icon.png"],
       manifest: {
@@ -35,4 +40,4 @@ export default defineConfig({
       },
     }),
   ],
-});
+}));

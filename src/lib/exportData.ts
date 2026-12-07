@@ -1,5 +1,6 @@
 import { db, recomputeAllContainers } from "./db";
 import { feedDurationSeconds, nursingSeconds } from "./db";
+import { isNativeApp } from "./native";
 import type { Child, Caregiver, SleepSession, DayNote, Feed, Diaper, MilkContainer, FamilySettings } from "./types";
 
 const LAST_BACKUP_KEY = "sleep-tracker:last-backup";
@@ -10,7 +11,23 @@ export function lastBackupAt(): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-function downloadBlob(filename: string, content: string, mime: string) {
+/**
+ * Hands a file to the person: a download in a browser; in the iPhone app, where there is
+ * no downloads folder, the share sheet (Save to Files, AirDrop, Mail…).
+ * Returns false if the share sheet was closed without choosing anything.
+ */
+async function saveFile(filename: string, content: string, mime: string): Promise<boolean> {
+  if (isNativeApp) {
+    const { Filesystem, Directory, Encoding } = await import("@capacitor/filesystem");
+    const { Share } = await import("@capacitor/share");
+    const { uri } = await Filesystem.writeFile({ path: filename, data: content, directory: Directory.Cache, encoding: Encoding.UTF8 });
+    try {
+      await Share.share({ title: filename, files: [uri] });
+      return true;
+    } catch {
+      return false;
+    }
+  }
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -18,6 +35,7 @@ function downloadBlob(filename: string, content: string, mime: string) {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+  return true;
 }
 
 function csvEscape(value: string): string {
@@ -68,7 +86,7 @@ export async function exportCsv(): Promise<void> {
     rows.push(["day note", kid(n.childId), n.date, "", "", n.text, who(n.author)]);
   }
   const body = [rows[0], ...rows.slice(1).sort((a, b) => a[2].localeCompare(b[2]))];
-  downloadBlob("sweetspot-entries.csv", body.map((r) => r.map(csvEscape).join(",")).join("\n"), "text/csv");
+  await saveFile("sweetspot-entries.csv", body.map((r) => r.map(csvEscape).join(",")).join("\n"), "text/csv");
 }
 
 interface ExportPayload {
@@ -113,8 +131,9 @@ export async function exportJson(): Promise<void> {
     settings: withoutDirty(settings),
   };
   const stamp = payload.exportedAt.slice(0, 10);
-  downloadBlob(`sweetspot-backup-${stamp}.json`, JSON.stringify(payload, null, 2), "application/json");
-  localStorage.setItem(LAST_BACKUP_KEY, String(Date.now()));
+  const saved = await saveFile(`sweetspot-backup-${stamp}.json`, JSON.stringify(payload, null, 2), "application/json");
+  // Only count it as a backup if the file actually went somewhere.
+  if (saved) localStorage.setItem(LAST_BACKUP_KEY, String(Date.now()));
 }
 
 export interface ImportSummary {
