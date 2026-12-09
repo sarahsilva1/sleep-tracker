@@ -35,11 +35,50 @@ function isNightTime(minutes: number, bedtimeMinutes: number, wakeMinutes: numbe
   return minutes >= bedtimeMinutes && minutes < wakeMinutes;
 }
 
-/** A session is night sleep if it *starts* within the child's bedtime->wake-time window. */
-export function isNightSession(session: SleepSession, child: Child): boolean {
+/** A sleep that begins up to this long before the set bedtime can still be the night's sleep (an early night). */
+const EARLY_BEDTIME_MARGIN_MINUTES = 90;
+/** ...but only once it has run this long, so a late catnap stays a nap. */
+const EARLY_NIGHT_MIN_MINUTES = 120;
+
+/** Minutes from one time of day forward to another, around the clock. */
+function minutesForward(from: number, to: number): number {
+  return (((to - from) % 1440) + 1440) % 1440;
+}
+
+/** Whether the span from `start` to `endMs` includes the given time of day. */
+function coversTimeOfDay(start: Date, endMs: number, minutes: number): boolean {
+  const at = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, minutes);
+  if (at.getTime() < start.getTime()) at.setDate(at.getDate() + 1);
+  return at.getTime() <= endMs;
+}
+
+/**
+ * Night sleep is recognised by what it is, not only by the exact bedtime in Settings:
+ *  - it starts inside the bedtime -> wake-time window, or
+ *  - it runs through the middle of the night, whenever it began, or
+ *  - it starts up to 90 minutes before bedtime and either has lasted 2 hours, or is still
+ *    running with the day's naps already taken.
+ * `napsAlreadyThatDay` is only needed for that last case (a sleep still in progress).
+ */
+export function isNightSession(
+  session: SleepSession,
+  child: Child,
+  now: Date = new Date(),
+  napsAlreadyThatDay?: number,
+): boolean {
   const bedtimeMinutes = timeStringToMinutes(child.typicalBedtime);
   const wakeMinutes = timeStringToMinutes(child.typicalWakeTime);
-  return isNightTime(minutesOfDay(new Date(session.startTime)), bedtimeMinutes, wakeMinutes);
+  const start = new Date(session.startTime);
+  const startMinutes = minutesOfDay(start);
+  if (isNightTime(startMinutes, bedtimeMinutes, wakeMinutes)) return true;
+
+  const endMs = session.endTime ? new Date(session.endTime).getTime() : now.getTime();
+  const middleOfNight = (bedtimeMinutes + minutesForward(bedtimeMinutes, wakeMinutes) / 2) % 1440;
+  if (coversTimeOfDay(start, endMs, middleOfNight)) return true;
+
+  if (minutesForward(startMinutes, bedtimeMinutes) > EARLY_BEDTIME_MARGIN_MINUTES) return false;
+  if ((endMs - start.getTime()) / 60000 >= EARLY_NIGHT_MIN_MINUTES) return true;
+  return session.endTime === null && napsAlreadyThatDay !== undefined && napsAlreadyThatDay >= child.typicalNapCount;
 }
 
 /**
@@ -70,15 +109,19 @@ function ordinalToNapSlot(index: number): SleepSlot {
 }
 
 /** Assigns each session a slot: naps are numbered by order within their day, capped at nap4; any night session is "bedtime". */
-export function classifySessions(sortedSessions: SleepSession[], child: Child): Map<string, SleepSlot> {
+export function classifySessions(
+  sortedSessions: SleepSession[],
+  child: Child,
+  now: Date = new Date(),
+): Map<string, SleepSlot> {
   const slotBySessionId = new Map<string, SleepSlot>();
   const napsCountByDay = new Map<string, number>();
   for (const session of sortedSessions) {
-    if (isNightSession(session, child)) {
+    const dayKey = localDateKey(new Date(session.startTime));
+    const priorToday = napsCountByDay.get(dayKey) ?? 0;
+    if (isNightSession(session, child, now, priorToday)) {
       slotBySessionId.set(session.id, "bedtime");
     } else {
-      const dayKey = localDateKey(new Date(session.startTime));
-      const priorToday = napsCountByDay.get(dayKey) ?? 0;
       slotBySessionId.set(session.id, ordinalToNapSlot(priorToday));
       napsCountByDay.set(dayKey, priorToday + 1);
     }
@@ -227,21 +270,31 @@ export interface WindDownPrediction {
   daysOfData: number;
 }
 
-function computeWakeWindowObservations(sortedSessions: SleepSession[], child: Child): Observation[] {
-  const slotBySessionId = classifySessions(sortedSessions, child);
+function computeWakeWindowObservations(
+  sortedSessions: SleepSession[],
+  slotBySessionId: Map<string, SleepSlot>,
+  child: Child,
+): Observation[] {
+  const wakeMinutes = timeStringToMinutes(child.typicalWakeTime);
+  const nightsSeen = new Set<string>();
   const observations: Observation[] = [];
-  for (let i = 1; i < sortedSessions.length; i++) {
+  for (let i = 0; i < sortedSessions.length; i++) {
     const session = sortedSessions[i];
+    const slot = slotBySessionId.get(session.id)!;
+    if (slot === "bedtime") {
+      // A night is one unit: only the stretch awake before its first sleep is a "time awake
+      // before bed". Going back to sleep after a night waking is not a bedtime.
+      const nightKey = nightKeyFor(session.startTime, wakeMinutes);
+      const resumed = nightsSeen.has(nightKey);
+      nightsSeen.add(nightKey);
+      if (resumed) continue;
+    }
+    if (i === 0) continue;
     const prev = sortedSessions[i - 1];
     if (!prev.endTime) continue;
     const minutes = (new Date(session.startTime).getTime() - new Date(prev.endTime).getTime()) / 60000;
     if (minutes <= 0) continue;
-    observations.push({
-      slot: slotBySessionId.get(session.id)!,
-      minutes,
-      observedAt: new Date(session.startTime),
-      excluded: session.excluded,
-    });
+    observations.push({ slot, minutes, observedAt: new Date(session.startTime), excluded: session.excluded });
   }
   return observations;
 }
@@ -263,8 +316,9 @@ export function predictWindDown(
 
   const lastWakeUpTime = new Date(lastFinished.endTime);
   const todayKey = localDateKey(lastWakeUpTime);
+  const slotBySessionId = classifySessions(sorted, child, now);
   const napsSoFarToday = sorted.filter(
-    (s) => !isNightSession(s, child) && localDateKey(new Date(s.startTime)) === todayKey,
+    (s) => slotBySessionId.get(s.id) !== "bedtime" && localDateKey(new Date(s.startTime)) === todayKey,
   ).length;
 
   const slot: SleepSlot = napsSoFarToday < child.typicalNapCount ? ordinalToNapSlot(napsSoFarToday) : "bedtime";
@@ -272,7 +326,7 @@ export function predictWindDown(
   const ageMonths = ageInMonths(child.dateOfBirth, now);
   const baseline = ageBaselineMinutes(ageMonths);
 
-  const observations = computeWakeWindowObservations(sorted, child);
+  const observations = computeWakeWindowObservations(sorted, slotBySessionId, child);
   const { minutes: personalMinutes, daysOfData } = personalAverageForSlot(observations, slot, baseline, now);
   const wakeWindowMinutes = blendAndClamp(personalMinutes, baseline, daysOfData);
 
@@ -296,6 +350,77 @@ export interface EstimatedWakeRange {
 
 const DISPLAY_RANGE_FACTOR = 0.2; // +/-20% band around the point estimate, for display only
 
+/** A past night only counts if its last sleep ended within this long of the usual wake-up time. */
+const MORNING_WAKE_TOLERANCE_MINUTES = 150;
+const MORNING_RANGE_MINUTES = 30; // +/- band around the morning estimate, for display only
+
+/**
+ * During night sleep the estimate is the usual time of the final morning wake-up, not a
+ * length added to bedtime. A night is one unit however many times it was interrupted, so a
+ * night waking does not make the next night look short, and going back to sleep after one
+ * shows the same morning estimate again.
+ */
+function predictMorningWake(
+  child: Child,
+  sorted: SleepSession[],
+  slotBySessionId: Map<string, SleepSlot>,
+  running: SleepSession,
+  now: Date,
+): EstimatedWakeRange {
+  const wakeSetting = timeStringToMinutes(child.typicalWakeTime);
+  const tonight = nightKeyFor(running.startTime, wakeSetting);
+  const windowStart = now.getTime() - ROLLING_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+  /** Midnight at the end of the calendar day a night is named after. */
+  const morningOf = (nightKey: string) => {
+    const d = new Date(nightKey + "T00:00:00");
+    d.setDate(d.getDate() + 1);
+    return d;
+  };
+
+  const daysWithAnyData = new Set<string>();
+  const nights = new Map<string, { lastEnd: number; excluded: boolean }>();
+  for (const s of sorted) {
+    if (s.id === running.id || !s.endTime) continue;
+    const start = new Date(s.startTime).getTime();
+    if (start >= windowStart && start <= now.getTime() && !s.excluded) daysWithAnyData.add(localDateKey(new Date(start)));
+    if (slotBySessionId.get(s.id) !== "bedtime") continue;
+    const key = nightKeyFor(s.startTime, wakeSetting);
+    if (key === tonight) continue;
+    const night = nights.get(key) ?? { lastEnd: 0, excluded: false };
+    night.lastEnd = Math.max(night.lastEnd, new Date(s.endTime).getTime());
+    night.excluded = night.excluded || s.excluded;
+    nights.set(key, night);
+  }
+
+  let weightedSum = 0;
+  let weightTotal = 0;
+  for (const [key, night] of nights) {
+    if (night.excluded || night.lastEnd < windowStart || night.lastEnd > now.getTime()) continue;
+    const wokeAt = (night.lastEnd - morningOf(key).getTime()) / 60000; // minutes after midnight
+    // A night whose last logged sleep ended far from morning was cut short or not fully logged.
+    if (Math.abs(wokeAt - wakeSetting) > MORNING_WAKE_TOLERANCE_MINUTES) continue;
+    const weight = recencyWeight((now.getTime() - night.lastEnd) / (1000 * 60 * 60 * 24));
+    weightedSum += wokeAt * weight;
+    weightTotal += weight;
+  }
+
+  const daysOfData = daysWithAnyData.size;
+  const weights = blendWeights(daysOfData);
+  const personal = weightTotal > 0 ? weightedSum / weightTotal : null;
+  const wakeMinutes = personal !== null ? personal * weights.personal + wakeSetting * weights.baseline : wakeSetting;
+  // Back asleep close to (or after) the usual time: allow at least a short further stretch.
+  const estimate = Math.max(
+    morningOf(tonight).getTime() + wakeMinutes * 60000,
+    new Date(running.startTime).getTime() + MIN_NAP_DURATION_MINUTES * 60000,
+  );
+  return {
+    slot: "bedtime",
+    rangeStart: new Date(estimate - MORNING_RANGE_MINUTES * 60000),
+    rangeEnd: new Date(estimate + MORNING_RANGE_MINUTES * 60000),
+    daysOfData,
+  };
+}
+
 export function predictEstimatedWake(
   child: Child,
   sessions: SleepSession[],
@@ -308,27 +433,13 @@ export function predictEstimatedWake(
   const running = sorted.find((s) => s.endTime === null);
   if (!running) return null;
 
-  const slotBySessionId = classifySessions(sorted, child);
+  const slotBySessionId = classifySessions(sorted, child, now);
   const slot = slotBySessionId.get(running.id)!;
+  if (slot === "bedtime") return predictMorningWake(child, sorted, slotBySessionId, running, now);
+
+  // A nap: its usual length for this slot, added to when it started.
   const ageMonths = ageInMonths(child.dateOfBirth, now);
-
-  let outlierBaseline = durationBaselineMinutes(ageMonths, slot);
-
-  if (slot === "bedtime") {
-    const wakeMinutes = timeStringToMinutes(child.typicalWakeTime);
-    const nightKey = nightKeyFor(running.startTime, wakeMinutes);
-    const priorSegmentsMinutes = sorted
-      .filter(
-        (s) =>
-          s.id !== running.id &&
-          s.endTime &&
-          isNightSession(s, child) &&
-          nightKeyFor(s.startTime, wakeMinutes) === nightKey &&
-          s.startTime < running.startTime,
-      )
-      .reduce((sum, s) => sum + (new Date(s.endTime!).getTime() - new Date(s.startTime).getTime()) / 60000, 0);
-    outlierBaseline = Math.max(MIN_NAP_DURATION_MINUTES, outlierBaseline - priorSegmentsMinutes);
-  }
+  const outlierBaseline = durationBaselineMinutes(ageMonths, slot);
 
   const durationObservations: Observation[] = [];
   for (const session of sorted) {
