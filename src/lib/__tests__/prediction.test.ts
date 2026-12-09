@@ -135,6 +135,37 @@ describe("night sleep", () => {
   });
 });
 
+describe("night wakings", () => {
+  // The week up to the 3:40 AM waking on the 8th.
+  const upToWaking = () => week(true).filter((s) => at(s.startTime).getTime() <= at("2026-12-07T19:00").getTime());
+
+  it("suggests nothing while awake in the night", () => {
+    expect(predictWindDown(toddler, upToWaking(), at("2026-12-08T03:50"))).toBeNull();
+    expect(predictWindDown(toddler, upToWaking(), at("2026-12-08T05:20"))).toBeNull();
+  });
+
+  it("suggests nothing after waking shortly after bedtime", () => {
+    const falseStart = [...week(false), sleep("2026-12-08T19:05", "2026-12-08T19:40")];
+    expect(predictWindDown(toddler, falseStart, at("2026-12-08T19:50"))).toBeNull();
+  });
+
+  it("starts suggesting the first nap again from an hour before the usual wake-up", () => {
+    // Still up at 5:30: that is an early start to the day, counted from when he woke.
+    const early = predictWindDown(toddler, upToWaking(), at("2026-12-08T05:30"))!;
+    expect(early.slot).toBe("nap1");
+    expect(early.lastWakeUpTime.getTime()).toBe(at("2026-12-08T03:40").getTime());
+    // An ordinary morning wake-up gets its nap suggestion straight away.
+    const morning = predictWindDown(toddler, week(true).slice(0, -1), at("2026-12-08T06:50"))!;
+    expect(morning.slot).toBe("nap1");
+  });
+
+  it("still suggests bedtime during the day, and is not silenced by an old night", () => {
+    expect(predictWindDown(toddler, week(true), at("2026-12-08T17:00"))!.slot).toBe("bedtime");
+    // Nothing logged since a waking 24 hours ago: that one does not count as tonight's.
+    expect(predictWindDown(toddler, upToWaking(), at("2026-12-09T03:50"))).not.toBeNull();
+  });
+});
+
 describe("naps", () => {
   it("still estimates a nap's end from the usual nap length", () => {
     const nap = sleep("2026-12-09T12:00", null);

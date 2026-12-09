@@ -299,6 +299,23 @@ function computeWakeWindowObservations(
   return observations;
 }
 
+/** The night is treated as over this long before the usual wake-up: an early riser is up for the day. */
+const MORNING_STARTS_BEFORE_WAKE_MINUTES = 60;
+
+/**
+ * Awake in the night after night sleep: the next sleep is "back to sleep", which is not
+ * something to suggest a time for. Night hours run from a little before bedtime to an hour
+ * before the usual wake-up, and the waking has to belong to the night that is still going.
+ */
+function isNightWaking(child: Child, lastWakeUpTime: Date, now: Date): boolean {
+  const nightStart = (timeStringToMinutes(child.typicalBedtime) - EARLY_BEDTIME_MARGIN_MINUTES + 1440) % 1440;
+  const nightEnd = (timeStringToMinutes(child.typicalWakeTime) - MORNING_STARTS_BEFORE_WAKE_MINUTES + 1440) % 1440;
+  if (!isNightTime(minutesOfDay(now), nightStart, nightEnd)) return false;
+  if (!isNightTime(minutesOfDay(lastWakeUpTime), nightStart, nightEnd)) return false;
+  const awakeMinutes = (now.getTime() - lastWakeUpTime.getTime()) / 60000;
+  return awakeMinutes >= 0 && awakeMinutes < minutesForward(nightStart, nightEnd);
+}
+
 export function predictWindDown(
   child: Child,
   sessions: SleepSession[],
@@ -317,6 +334,7 @@ export function predictWindDown(
   const lastWakeUpTime = new Date(lastFinished.endTime);
   const todayKey = localDateKey(lastWakeUpTime);
   const slotBySessionId = classifySessions(sorted, child, now);
+  if (slotBySessionId.get(lastFinished.id) === "bedtime" && isNightWaking(child, lastWakeUpTime, now)) return null;
   const napsSoFarToday = sorted.filter(
     (s) => slotBySessionId.get(s.id) !== "bedtime" && localDateKey(new Date(s.startTime)) === todayKey,
   ).length;
