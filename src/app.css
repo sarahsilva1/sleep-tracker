@@ -374,8 +374,9 @@ input.tin::-webkit-date-and-time-value {
   text-underline-offset: 3px;
   text-align: left;
 }
+/* A prediction under a card's header: the same size as the card title, so neither outranks the other. */
 .hero {
-  font-size: 24px;
+  font-size: 20px;
   line-height: 1.2;
   margin: 12px 0 14px;
   text-wrap: balance;
