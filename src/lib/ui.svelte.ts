@@ -19,6 +19,8 @@ class Ui {
   sheet = $state<SheetState | null>(null);
   /** The entry just deleted from an edit sheet, offered back as an Undo toast for a few seconds. */
   deleted = $state<{ label: string; restore: () => Promise<void> } | null>(null);
+  /** A feed just saved from a sheet opened on Today, for the feed card to offer Edit and Undo on. */
+  savedFeed = $state<{ id: string; childId: string; text: string; at: number } | null>(null);
   #timer: ReturnType<typeof setTimeout> | null = null;
 
   offerUndo(label: string, restore: () => Promise<void>) {

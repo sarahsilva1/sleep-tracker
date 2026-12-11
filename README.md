@@ -29,7 +29,9 @@ to four children's data — no accounts, no ads, no clutter.
     running for 45 minutes asks whether it should have ended.
     **Bottle** logs pumped milk or formula.
   - *Diapers*: one-tap **Wet** or **Dirty**, with an optional note.
-  - One-tap logs save immediately and show a short note with Undo and edit.
+  - Each card shows a short note for a few seconds after an entry is saved,
+    with a way to edit it and **Undo**. Undo after ending a nursing timer
+    puts the timer back as it was.
 - **History**: a week chart (swipe it sideways, or use the arrows, to
   change week), and a day view with either a top-to-bottom
   timeline (a lane each for sleep, feeds and diapers) or a newest-first

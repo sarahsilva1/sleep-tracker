@@ -7,7 +7,7 @@
   import { appState } from "./appState.svelte";
   import { ui, type EntryKind } from "./ui.svelte";
   import { dayKey, dayStart } from "./days";
-  import { formatDayTitle, oz } from "./format";
+  import { formatDayTitle, formatTime, oz } from "./format";
   import {
     addPastSleepSession,
     updateSleepSession,
@@ -210,6 +210,11 @@
         } else {
           const created = await addPastNursing(child.id, who, feedStart, leftMin, rightMin, startedOn, feedEnd);
           if (note.trim()) await updateFeed(created.id, { note: note.trim() });
+          // Logged from Today's "Log a past feed": the feed card offers Edit and Undo for a moment.
+          if (only) {
+            const text = `Saved ${totalMin} min of nursing · ended ${formatTime(feedEnd)}`;
+            ui.savedFeed = { id: created.id, childId: child.id, text, at: Date.now() };
+          }
         }
       }
     } else if (kind === "bottle" && feed) {

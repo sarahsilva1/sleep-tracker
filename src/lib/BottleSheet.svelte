@@ -10,7 +10,7 @@
   import { ui } from "./ui.svelte";
   import { addBottle, nowIso } from "./db";
   import { bagLabel, isExpired, storedBags } from "./milk";
-  import { formatDayTitle, formatShortDate, oz } from "./format";
+  import { formatDayTitle, formatShortDate, formatTime, oz } from "./format";
   import { dayKey } from "./days";
   import type { MilkContainer } from "./types";
 
@@ -87,12 +87,17 @@
     if (!child || saving) return;
     if (milk === "pumped" && !selected) return;
     saving = true;
-    if (milk === "pumped" && selected) {
-      await addBottle(child.id, appState.deviceCaregiverId, time, "pumped", pumpedAmount, selected.id);
-    } else {
-      await addBottle(child.id, appState.deviceCaregiverId, time, "formula", formulaAmount, null);
-    }
+    // Worded before saving: a bag that this bottle finishes drops out of the list once it is saved.
+    const what = milk === "pumped" && selected ? `${oz(pumpedAmount)} from #${selected.number}` : `${oz(formulaAmount)} of formula`;
+    const feed =
+      milk === "pumped" && selected
+        ? await addBottle(child.id, appState.deviceCaregiverId, time, "pumped", pumpedAmount, selected.id)
+        : await addBottle(child.id, appState.deviceCaregiverId, time, "formula", formulaAmount, null);
     await appState.changed(child.id);
+    // Logged from Today (not added to a past day): the feed card offers Edit and Undo for a moment.
+    if (!addTo) {
+      ui.savedFeed = { id: feed.id, childId: child.id, text: `Saved a bottle · ${what} · ${formatTime(time)}`, at: Date.now() };
+    }
     ui.close();
   }
 </script>

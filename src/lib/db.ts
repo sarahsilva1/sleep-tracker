@@ -565,6 +565,21 @@ export async function finishNursing(id: string, endTime: string = nowIso()): Pro
   });
 }
 
+/** Undo for ending a timer: it carries on exactly as it was, as if Done had never been tapped. */
+export async function resumeNursing(
+  id: string,
+  state: Pick<Feed, "activeSide" | "activeSince" | "leftSeconds" | "rightSeconds">,
+): Promise<void> {
+  await db.feeds.update(id, {
+    activeSide: state.activeSide,
+    activeSince: state.activeSince,
+    leftSeconds: state.leftSeconds,
+    rightSeconds: state.rightSeconds,
+    endTime: null,
+    ...stamp(),
+  });
+}
+
 /** A nursing session entered after the fact. `firstSide` only needs giving when both sides have time. */
 export async function addPastNursing(
   childId: string,

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { db, createChild, startNursing, tapNursingSide, finishNursing, setNursingStart, addPastNursing, nursingSeconds, feedDurationSeconds } from "../db";
+import { db, createChild, startNursing, tapNursingSide, finishNursing, resumeNursing, setNursingStart, addPastNursing, nursingSeconds, feedDurationSeconds } from "../db";
 import { summarizeDay, sessionsTouchingDay } from "../events";
 import { dailyStats, averages } from "../trends";
 import { dayKey, dayStart } from "../days";
@@ -97,6 +97,23 @@ describe("nursing timer", () => {
     const paused = (await db.feeds.get(feed.id))!;
     expect(paused.activeSide).toBeNull();
     expect(paused.endTime).toBeNull();
+  });
+
+  it("undoes ending a timer by putting it back exactly as it was", async () => {
+    const child = await createChild("Baby", "2026-10-20");
+    const feed = await startNursing(child.id, "left", null);
+    const t0 = new Date(feed.startTime).getTime();
+    const at = (min: number) => new Date(t0 + min * 60000);
+    await db.feeds.update(feed.id, { leftSeconds: 240, activeSide: "right", activeSince: at(4).toISOString() });
+    const before = (await db.feeds.get(feed.id))!;
+    await finishNursing(feed.id, at(6).toISOString());
+    expect((await db.feeds.get(feed.id))!.endTime).toBe(at(6).toISOString());
+    await resumeNursing(feed.id, before);
+    const back = (await db.feeds.get(feed.id))!;
+    expect([back.endTime, back.activeSide, back.leftSeconds, back.rightSeconds]).toEqual([null, "right", 240, 0]);
+    // The right side kept counting through the time the timer was stopped.
+    expect(nursingSeconds(back, at(7)).right).toBe(180);
+    expect(back.dirty).toBe(1);
   });
 
   it("moves the start of a running timer and puts the difference on the starting side", async () => {

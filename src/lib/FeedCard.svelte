@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import Icon from "./Icon.svelte";
   import { appState } from "./appState.svelte";
   import { clock } from "./clock.svelte";
@@ -8,6 +9,7 @@
     startNursing,
     tapNursingSide,
     finishNursing,
+    resumeNursing,
     setFeedDeleted,
     nursingSeconds,
   } from "./db";
@@ -37,7 +39,29 @@
   let timerOpen = $state(false);
   let busy = $state(false);
   let snoozedUntil = $state(0);
-  const note = new SavedNote<{ text: string; id: string }>();
+  /**
+   * The note under the card after a feed is saved or a timer is cancelled. What Undo does:
+   *  - "resume": a timer was ended; put it back exactly as it was.
+   *  - "delete": a bottle or past feed was added from a sheet; remove it.
+   *  - "restore": a timer was cancelled; bring it back.
+   */
+  type TimerState = Pick<Feed, "activeSide" | "activeSince" | "leftSeconds" | "rightSeconds">;
+  type FeedNote =
+    | { text: string; id: string; undo: "resume"; before: TimerState }
+    | { text: string; id: string; undo: "delete" | "restore" };
+  const note = new SavedNote<FeedNote>();
+  const NOTE_MS = 12_000;
+
+  // A bottle or past feed saved from a sheet opened on this screen.
+  $effect(() => {
+    const saved = ui.savedFeed;
+    if (!saved) return;
+    untrack(() => {
+      const left = NOTE_MS - (Date.now() - saved.at);
+      if (saved.childId === child?.id && left > 1000) note.show({ text: saved.text, id: saved.id, undo: "delete" }, left);
+      ui.savedFeed = null;
+    });
+  });
 
   // If a timer is running (started here or on the other phone), the card shows it.
   let showTimer = $derived(timerOpen || running !== null);
@@ -54,11 +78,7 @@
 
   /** The feed was over when the timer was paused: end it then, not now. */
   async function endedAtPause() {
-    if (!child || !running || !pausedSince || busy) return;
-    busy = true;
-    await finishNursing(running.id, pausedSince.toISOString());
-    await appState.changed(child.id);
-    busy = false;
+    if (pausedSince) await finish(pausedSince.toISOString());
   }
 
   let lastDetail = $derived.by(() => {
@@ -84,20 +104,32 @@
     busy = false;
   }
 
-  async function done() {
+  /** Ends the timer (now, or at an earlier moment) and offers Edit and Undo for a few seconds. */
+  async function finish(endTime?: string) {
     if (!child || !running || busy) return;
     busy = true;
-    await finishNursing(running.id);
+    const { id, activeSide, activeSince, leftSeconds, rightSeconds } = running;
+    const end = endTime ?? new Date().toISOString();
+    const minutes = minutesLabel(nursingSeconds(running, new Date(end)).total);
+    await finishNursing(id, end);
+    note.show({
+      text: `Nursed ${minutes} min · ended ${formatTime(end)}`,
+      id,
+      undo: "resume",
+      before: { activeSide, activeSince, leftSeconds, rightSeconds },
+    });
     await appState.changed(child.id);
     busy = false;
   }
+
+  const done = () => finish();
 
   async function cancel() {
     if (!child) return;
     if (running) {
       const id = running.id;
       await setFeedDeleted(id, true);
-      note.show({ text: "Timer cancelled. Nothing was saved.", id });
+      note.show({ text: "Timer cancelled. Nothing was saved.", id, undo: "restore" });
       await appState.changed(child.id);
     }
     timerOpen = false;
@@ -110,13 +142,19 @@
     ui.open({ type: "add", kind: "nursing", dateKey: dayKey(), only: true });
   }
 
-  /** Brings back a timer that was cancelled by mistake. */
   async function undo() {
     const n = note.current;
     if (!n || !child) return;
-    await setFeedDeleted(n.id, false);
+    if (n.undo === "resume") await resumeNursing(n.id, n.before);
+    else await setFeedDeleted(n.id, n.undo === "delete");
     note.clear();
     await appState.changed(child.id);
+  }
+
+  /** Opens the feed just saved in its edit sheet (times, sides, amount, note). */
+  function editNoted() {
+    const feed = feeds.find((f) => f.id === note.current?.id);
+    if (feed) ui.open({ type: "editFeed", feed });
   }
 
   // "It ended earlier": pick the real end time, then save.
@@ -131,8 +169,7 @@
     if (end > new Date()) return void (endError = "That time is in the future.");
     endError = "";
     pickingEnd = false;
-    await finishNursing(running.id, end.toISOString());
-    await appState.changed(child.id);
+    await finish(end.toISOString());
   }
 
   function sideLabel(feed: Feed | null, side: Side): string {
@@ -233,6 +270,9 @@
       <div class="note" role="status">
         <div class="nt">{note.current.text}</div>
         <div class="nchips">
+          {#if note.current.undo !== "restore"}
+            <button class="nchip" onclick={editNoted}>Edit</button>
+          {/if}
           <button class="nchip end" onclick={undo}>Undo</button>
         </div>
       </div>
