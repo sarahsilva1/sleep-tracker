@@ -120,32 +120,23 @@
 
 {#if child}
   <section class="card sleep" aria-label="Sleep">
-    {#if hero}
-      <div class="chead">
-        <div class="badge"><Icon name="moon" /></div>
-        <div class="ct"><div class="state">{stateText}</div></div>
+    <!-- The same header with or without predictions, matching the feed and diaper cards. -->
+    <div class="chead">
+      <div class="badge"><Icon name="moon" /></div>
+      <div class="ct">
+        <div class="ctitle serif">{stateText}</div>
         {#if running}
-          <button class="since tap" onclick={() => ui.open({ type: "editSleep", session: running! })}>{sinceText}</button>
-        {:else}
-          <div class="since">{sinceText}</div>
+          <button class="cdetail tap" onclick={() => ui.open({ type: "editSleep", session: running! })}>{sinceText}</button>
+        {:else if sinceText}
+          <div class="cdetail">{sinceText}</div>
         {/if}
       </div>
+    </div>
+    {#if hero}
       <div class="hero serif">{hero}</div>
       {#if learning}
         <p class="hint learning">Still learning {child.name}'s rhythm. This sharpens as more sleeps are logged.</p>
       {/if}
-    {:else}
-      <div class="chead">
-        <div class="badge"><Icon name="moon" /></div>
-        <div class="ct">
-          <div class="ctitle serif">{stateText}</div>
-          {#if running}
-            <button class="cdetail tap" onclick={() => ui.open({ type: "editSleep", session: running! })}>{sinceText}</button>
-          {:else if sinceText}
-            <div class="cdetail">{sinceText}</div>
-          {/if}
-        </div>
-      </div>
     {/if}
 
     <div class="row" class:tight={hero !== null}>
@@ -175,16 +166,6 @@
 {/if}
 
 <style>
-  .state {
-    font-size: 15px;
-    font-weight: 650;
-    color: var(--d);
-  }
-  .since {
-    font-size: 14px;
-    color: var(--muted);
-    white-space: nowrap;
-  }
   .row.tight {
     margin-top: 0;
   }
