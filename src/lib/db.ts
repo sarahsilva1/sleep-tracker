@@ -325,6 +325,9 @@ export async function updateChild(
       | "predictionsEnabled"
       | "trackFeeds"
       | "trackDiapers"
+      | "wakeWindowReminder"
+      | "wakeWindowMin"
+      | "wakeWindowMax"
     >
   >,
 ): Promise<void> {

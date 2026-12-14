@@ -316,6 +316,18 @@ function isNightWaking(child: Child, lastWakeUpTime: Date, now: Date): boolean {
   return awakeMinutes >= 0 && awakeMinutes < minutesForward(nightStart, nightEnd);
 }
 
+/** True while the child is awake in the night after night sleep (see isNightWaking). */
+export function awakeInTheNight(child: Child, sessions: SleepSession[], now: Date = new Date()): boolean {
+  const sorted = sessions
+    .filter((s) => s.childId === child.id && !s.deletedAt)
+    .sort((a, b) => a.startTime.localeCompare(b.startTime));
+  if (sorted.some((s) => s.endTime === null)) return false;
+  const lastFinished = sorted.at(-1);
+  if (!lastFinished?.endTime) return false;
+  if (classifySessions(sorted, child, now).get(lastFinished.id) !== "bedtime") return false;
+  return isNightWaking(child, new Date(lastFinished.endTime), now);
+}
+
 export function predictWindDown(
   child: Child,
   sessions: SleepSession[],

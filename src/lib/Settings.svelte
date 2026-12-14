@@ -20,6 +20,7 @@
     MAX_CHILDREN,
   } from "./db";
   import { exportCsv, exportJson, importJson, lastBackupAt } from "./exportData";
+  import { ageWakeWindow, wakeWindowRangeText } from "./wakeWindow";
   import { syncConfigured } from "./supabaseClient";
   import { syncState } from "./syncState.svelte";
   import {
@@ -32,7 +33,7 @@
     requestSync,
     startAutoSync,
   } from "./sync";
-  import { formatShortDate, formatTime } from "./format";
+  import { formatDuration, formatShortDate, formatTime } from "./format";
   import { dayKey } from "./days";
   import type { Child } from "./types";
 
@@ -56,6 +57,14 @@
     await appState.loadChildren();
     requestSync();
   }
+
+  // Wake window reminder: the range shown is the usual one for the child's age unless set by hand.
+  let wwUsual = $derived(child ? ageWakeWindow(child.dateOfBirth, new Date()) : null);
+  let wwCustom = $derived(child != null && child.wakeWindowMin != null && child.wakeWindowMax != null);
+  let ww = $derived(
+    wwCustom && child ? { min: child.wakeWindowMin as number, max: child.wakeWindowMax as number } : wwUsual,
+  );
+  const wwMinutes = (m: number) => (m < 120 ? `${m} min` : formatDuration(m));
 
   function textField(field: "name" | "dateOfBirth" | "typicalBedtime" | "typicalWakeTime") {
     return (e: Event) => {
@@ -260,6 +269,61 @@
           <div>Sleep predictions<small>Sleepy time and wake-up estimates. Sleeps are still logged while this is off.</small></div>
           <button class="sw" role="switch" aria-label="Sleep predictions" aria-checked={child.predictionsEnabled} onclick={() => patchChild({ predictionsEnabled: !child.predictionsEnabled })}></button>
         </div>
+        {#if ww && wwUsual}
+          <div class="set">
+            <div>
+              Wake window reminder<small
+                >{child.predictionsEnabled
+                  ? "A line on the sleep card. Only shown while sleep predictions are off."
+                  : "A line on the sleep card with the usual time awake at this age."}</small
+              >
+            </div>
+            <button
+              class="sw"
+              role="switch"
+              aria-label="Wake window reminder"
+              aria-checked={child.wakeWindowReminder !== false}
+              onclick={() => patchChild({ wakeWindowReminder: child.wakeWindowReminder === false })}
+            ></button>
+          </div>
+          {#if child.wakeWindowReminder !== false}
+            <div class="set">
+              <div>Wake window, from</div>
+              <Stepper
+                mini
+                label="shortest wake window"
+                value={ww.min}
+                step={5}
+                min={15}
+                max={ww.max}
+                text={wwMinutes(ww.min)}
+                onChange={(v) => patchChild({ wakeWindowMin: v, wakeWindowMax: ww.max })}
+              />
+            </div>
+            <div class="set">
+              <div>
+                Wake window, to<small
+                  >{wwCustom ? "Set by you. It stays as set as the child grows." : "The usual for this age. It moves up with age."}</small
+                >
+              </div>
+              <Stepper
+                mini
+                label="longest wake window"
+                value={ww.max}
+                step={5}
+                min={ww.min}
+                max={480}
+                text={wwMinutes(ww.max)}
+                onChange={(v) => patchChild({ wakeWindowMin: ww.min, wakeWindowMax: v })}
+              />
+            </div>
+            {#if wwCustom}
+              <button class="set quiet" onclick={() => patchChild({ wakeWindowMin: null, wakeWindowMax: null })}>
+                Use the usual for this age ({wakeWindowRangeText(wwUsual)})
+              </button>
+            {/if}
+          {/if}
+        {/if}
         <div class="set">
           <div>Track feeds<small>Shows the feed card and feeds in History.</small></div>
           <button class="sw" role="switch" aria-label="Track feeds" aria-checked={child.trackFeeds} onclick={() => patchChild({ trackFeeds: !child.trackFeeds })}></button>

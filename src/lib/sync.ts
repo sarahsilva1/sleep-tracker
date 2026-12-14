@@ -119,6 +119,9 @@ const childSpec: TableSpec<Child> = {
     predictions_enabled: c.predictionsEnabled,
     track_feeds: c.trackFeeds,
     track_diapers: c.trackDiapers,
+    wake_window_reminder: c.wakeWindowReminder ?? true,
+    wake_window_min: c.wakeWindowMin ?? null,
+    wake_window_max: c.wakeWindowMax ?? null,
     created_at: c.createdAt,
     updated_at: c.updatedAt,
   }),
@@ -134,6 +137,14 @@ const childSpec: TableSpec<Child> = {
     predictionsEnabled: r.predictions_enabled ?? true,
     trackFeeds: r.track_feeds ?? true,
     trackDiapers: r.track_diapers ?? true,
+    // Left out entirely when the cloud has no such columns yet, so this device's own values are kept.
+    ...("wake_window_reminder" in r
+      ? {
+          wakeWindowReminder: r.wake_window_reminder ?? true,
+          wakeWindowMin: r.wake_window_min ?? null,
+          wakeWindowMax: r.wake_window_max ?? null,
+        }
+      : {}),
     createdAt: iso(r.created_at)!,
     updatedAt: iso(r.updated_at)!,
   }),
@@ -435,7 +446,8 @@ async function pull(spec: TableSpec<any>, familyId: string): Promise<number> {
       const remoteTime = new Date(remote.updatedAt).getTime();
       const localTime = local ? new Date(local.updatedAt).getTime() : -Infinity;
       if (!local || remoteTime > localTime) {
-        await table.put({ ...remote, dirty: 0 });
+        // The cloud copy wins, field by field: anything it does not carry yet keeps its local value.
+        await table.put({ ...local, ...remote, dirty: 0 });
         changed++;
       }
       // Otherwise the local copy is as new or newer: it stays, and if it is

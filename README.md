@@ -14,6 +14,12 @@ to four children's data — no accounts, no ads, no clutter.
     turn predictions on. At night the wake estimate is the child's usual
     morning wake-up time, with a night counted as one unit however many
     times it was interrupted; for a nap it is the usual length of that nap.
+  - *Wake window*: for a baby under one year old with predictions off, the
+    sleep card carries a quiet line such as "Wake window at this age: 60–90
+    min" while the baby is awake. It turns bold within 15 minutes of the end
+    of the range. The ranges are the ones sleep consultants' charts most
+    often give (no health body publishes them), so each child's range can
+    be changed, or the line switched off, in Settings.
   - *Sleep, compared with usual*: after 7 AM, a banner appears only when
     sleep so far today is well off the average by the same time of day over
     the previous week: a bit less (1h 30m behind), significantly less
@@ -78,7 +84,8 @@ The tests run against an in-memory IndexedDB and a fake cloud
 sync rules, the local database upgrade, milk expiry and bag bookkeeping,
 the midnight day split, the nursing timer, the Huckleberry import,
 duplicate clean-up, caregiver names, the predictions offer, the sleep
-predictions and the sleep-compared-with-usual banner.
+predictions, the wake window reminder and the sleep-compared-with-usual
+banner.
 
 ## Deployment
 
@@ -194,6 +201,9 @@ editor, run:
      pgcrypto, which Supabase keeps in its `extensions` schema. Without it,
      creating or joining with a code fails with `function gen_salt(unknown)
      does not exist`.
+   - `004_wake_window.sql` — each child's wake window reminder switch and
+     optional hand-set range. Until it is run, those settings stay on the
+     device they were changed on.
 
 Migrations only add things, never drop anything, and are safe to run more
 than once. Until a new one is run the app keeps working: entries the cloud
@@ -235,7 +245,8 @@ brought back.
 
 - **Child**: name, date of birth, typical bedtime / wake time / nap count,
   hidden flag (children are hidden, never deleted), and per-child switches
-  for sleep predictions, the feed card and the diaper card. A new child
+  for sleep predictions, the wake window reminder (with an optional
+  hand-set range), the feed card and the diaper card. A new child
   starts with predictions off; a child aged two or older starts with the
   feed and diaper cards hidden.
 - **Caregiver**: a unique first name — identity by convention (which device

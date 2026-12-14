@@ -20,6 +20,11 @@ export interface Child extends Synced {
   predictionsEnabled: boolean; // show "Sleepy time near…" and wake estimates
   trackFeeds: boolean; // show the feed card and feed history
   trackDiapers: boolean; // show the diaper card and diaper history
+  /** Show the wake window line on the sleep card (under one year old, predictions off). Missing means on. */
+  wakeWindowReminder?: boolean;
+  /** A hand-set wake window in minutes; both null or missing means "the usual for this age". */
+  wakeWindowMin?: number | null;
+  wakeWindowMax?: number | null;
 }
 
 export interface Caregiver extends Synced {

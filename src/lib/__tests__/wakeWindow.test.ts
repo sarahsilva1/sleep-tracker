@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { ageWakeWindow, wakeWindowFor, wakeWindowIsNear, wakeWindowLine, wakeWindowRangeText } from "../wakeWindow";
+import { awakeInTheNight } from "../prediction";
+import type { Child, SleepSession } from "../types";
+
+const now = new Date("2026-12-14T10:00:00");
+const bornDaysAgo = (days: number) => {
+  const d = new Date(now.getTime() - days * 86400000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const baby = (extra: Partial<Child> = {}): Child =>
+  ({
+    id: "c",
+    name: "Max",
+    dateOfBirth: bornDaysAgo(34),
+    typicalBedtime: "19:00",
+    typicalWakeTime: "06:30",
+    typicalNapCount: 4,
+    predictionsEnabled: false,
+    ...extra,
+  }) as Child;
+
+describe("wake window reminder", () => {
+  it("gives the usual range for each age and stops at the first birthday", () => {
+    const at = (days: number) => ageWakeWindow(bornDaysAgo(days), now);
+    expect(at(10)).toEqual({ min: 30, max: 60 }); // 0-4 weeks
+    expect(at(34)).toEqual({ min: 60, max: 90 }); // 1-3 months
+    expect(at(100)).toEqual({ min: 75, max: 120 }); // 3-4 months
+    expect(at(150)).toEqual({ min: 120, max: 150 }); // 4-6 months
+    expect(at(220)).toEqual({ min: 120, max: 180 }); // 6-9 months
+    expect(at(320)).toEqual({ min: 180, max: 240 }); // 9-12 months
+    expect(at(370)).toBeNull();
+  });
+
+  it("is for babies under one with predictions off, unless switched off", () => {
+    expect(wakeWindowFor(baby(), now)).toEqual({ min: 60, max: 90, custom: false });
+    expect(wakeWindowFor(baby({ predictionsEnabled: true }), now)).toBeNull();
+    expect(wakeWindowFor(baby({ wakeWindowReminder: false }), now)).toBeNull();
+    expect(wakeWindowFor(baby({ dateOfBirth: bornDaysAgo(400) }), now)).toBeNull();
+  });
+
+  it("uses a range set by hand in place of the age table", () => {
+    const custom = wakeWindowFor(baby({ wakeWindowMin: 50, wakeWindowMax: 75 }), now)!;
+    expect(custom).toEqual({ min: 50, max: 75, custom: true });
+    expect(wakeWindowLine(custom)).toBe("Wake window: 50–75 min");
+    // Half a range is not a range.
+    expect(wakeWindowFor(baby({ wakeWindowMin: 50, wakeWindowMax: null }), now)!.custom).toBe(false);
+  });
+
+  it("words the line in minutes, or hours for longer windows", () => {
+    expect(wakeWindowLine(wakeWindowFor(baby(), now)!)).toBe("Wake window at this age: 60–90 min");
+    expect(wakeWindowRangeText({ min: 75, max: 120 })).toBe("1h 15m–2h");
+    expect(wakeWindowRangeText({ min: 180, max: 240 })).toBe("3h–4h");
+  });
+
+  it("becomes prominent within 15 minutes of the end of the range, and stays so after it", () => {
+    const range = wakeWindowFor(baby(), now)!; // 60-90 min
+    expect(wakeWindowIsNear(range, 74)).toBe(false);
+    expect(wakeWindowIsNear(range, 75)).toBe(true);
+    expect(wakeWindowIsNear(range, 120)).toBe(true);
+  });
+
+  it("can tell a night waking from being up for the day", () => {
+    const sleep = (start: string, end: string): SleepSession => ({
+      id: start,
+      childId: "c",
+      startTime: new Date(start).toISOString(),
+      endTime: new Date(end).toISOString(),
+      excluded: false,
+      loggedBy: null,
+      deletedAt: null,
+      createdAt: start,
+      updatedAt: start,
+    });
+    const night = [sleep("2026-12-13T19:30", "2026-12-14T02:10")];
+    expect(awakeInTheNight(baby(), night, new Date("2026-12-14T02:30"))).toBe(true);
+    const morning = [...night, sleep("2026-12-14T02:50", "2026-12-14T06:40")];
+    expect(awakeInTheNight(baby(), morning, new Date("2026-12-14T07:00"))).toBe(false);
+    const afterNap = [...morning, sleep("2026-12-14T08:00", "2026-12-14T09:00")];
+    expect(awakeInTheNight(baby(), afterNap, new Date("2026-12-14T09:30"))).toBe(false);
+  });
+});

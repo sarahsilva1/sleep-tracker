@@ -15,7 +15,8 @@
   } from "./db";
   import { requestSync } from "./sync";
   import { sleepLooksRegular, offerDismissed, dismissOffer } from "./regularity";
-  import { predictWindDown, predictEstimatedWake } from "./prediction";
+  import { predictWindDown, predictEstimatedWake, awakeInTheNight } from "./prediction";
+  import { wakeWindowFor, wakeWindowLine, wakeWindowIsNear } from "./wakeWindow";
   import { formatDuration, formatTime } from "./format";
 
   let child = $derived(appState.selectedChild);
@@ -45,6 +46,18 @@
   let wake = $derived(
     child && child.predictionsEnabled && running ? predictEstimatedWake(child, sessions, clock.now) : null,
   );
+
+  // A quiet reminder of the usual time awake at this age, for babies without predictions.
+  // It turns bolder within 15 minutes of the end of the range, and is left out during night wakings.
+  let minute = $derived(Math.floor(clock.now.getTime() / 60000));
+  let wakeWindow = $derived.by(() => {
+    if (!child || running || !lastEnded) return null;
+    const now = new Date(minute * 60000);
+    const range = wakeWindowFor(child, now);
+    if (!range || awakeInTheNight(child, sessions, now)) return null;
+    const awakeMinutes = (now.getTime() - new Date(lastEnded).getTime()) / 60000;
+    return { text: wakeWindowLine(range), near: wakeWindowIsNear(range, awakeMinutes) };
+  });
 
   // One sentence either way: when the next sleep is likely, or when this one is likely to end.
   let hero = $derived.by(() => {
@@ -139,6 +152,10 @@
       {/if}
     {/if}
 
+    {#if wakeWindow}
+      <p class="ww" class:near={wakeWindow.near}>{wakeWindow.text}</p>
+    {/if}
+
     <div class="row" class:tight={hero !== null}>
       <button class="btn solid" disabled={busy} onclick={toggle}>{running ? "Log wake-up" : "Log Sleep"}</button>
     </div>
@@ -168,6 +185,16 @@
 <style>
   .row.tight {
     margin-top: 0;
+  }
+  .ww {
+    margin-top: 10px;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  /* Close to the end of the wake window (or past it): the same words, harder to miss. */
+  .ww.near {
+    color: var(--d);
+    font-weight: 700;
   }
   .learning {
     margin: -6px 0 14px;

@@ -11,7 +11,7 @@ vi.mock("../supabaseClient", async () => {
   return { supabase: cloud.current.client(), syncConfigured: true };
 });
 
-import { db, startSleepSession, endSleepSession, createChild, removeCaregiver, createCaregiver, logDiaper } from "../db";
+import { db, startSleepSession, endSleepSession, createChild, removeCaregiver, createCaregiver, logDiaper, updateChild } from "../db";
 import { fullSync } from "../sync";
 import { syncState } from "../syncState.svelte";
 import type { FakeCloud } from "./fakeCloud";
@@ -157,6 +157,39 @@ describe("sync", () => {
     expect(syncState.needsDbUpdate).toBe(false);
     expect(f.tables.diapers).toHaveLength(1);
     expect(f.tables.children[0].predictions_enabled).toBe(false);
+  });
+
+  it("syncs a child's wake window settings, and keeps them on this device until the database has the columns", async () => {
+    const f = fake();
+    f.missingColumns.children = new Set(["wake_window_reminder", "wake_window_min", "wake_window_max"]);
+    const child = await createChild("Baby", "2026-10-20");
+    await updateChild(child.id, { wakeWindowReminder: false, wakeWindowMin: 50, wakeWindowMax: 75 });
+    // Dated in the past, so the edits below can each be newer than the one before.
+    await db.children.update(child.id, { updatedAt: "2026-12-01T00:00:00.000Z" });
+
+    await fullSync();
+    expect(syncState.needsDbUpdate).toBe(true);
+    expect(f.tables.children[0].wake_window_min).toBeUndefined();
+
+    // Another device renames the child; the cloud copy is newer but knows nothing of wake windows.
+    f.put("children", { ...f.tables.children[0], name: "Maxine", updated_at: "2026-12-02T00:00:00.000Z" });
+    await fullSync();
+    const kept = (await db.children.get(child.id))!;
+    expect(kept.name).toBe("Maxine");
+    expect([kept.wakeWindowReminder, kept.wakeWindowMin, kept.wakeWindowMax]).toEqual([false, 50, 75]);
+
+    // Once the database is updated, an edit here goes up with the settings...
+    f.missingColumns = {};
+    await updateChild(child.id, { wakeWindowMax: 80 });
+    await fullSync();
+    expect(syncState.needsDbUpdate).toBe(false);
+    expect(f.tables.children[0]).toMatchObject({ wake_window_reminder: false, wake_window_min: 50, wake_window_max: 80 });
+
+    // ...and a change made on another device comes down.
+    f.put("children", { ...f.tables.children[0], wake_window_reminder: true, wake_window_min: null, wake_window_max: null, updated_at: new Date(Date.now() + 120_000).toISOString() });
+    await fullSync();
+    const pulled = (await db.children.get(child.id))!;
+    expect([pulled.wakeWindowReminder, pulled.wakeWindowMin, pulled.wakeWindowMax]).toEqual([true, null, null]);
   });
 
   it("keeps a removed caregiver removed", async () => {
