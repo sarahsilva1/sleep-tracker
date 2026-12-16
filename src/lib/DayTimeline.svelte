@@ -78,11 +78,35 @@
     return sorted;
   }
 
-  // The timeline never scrolls by itself. On today's (long) timeline a link jumps to the current time.
+  // The timeline never scrolls by itself. On today's timeline a link jumps to the current time,
+  // but only when "now" is further down than the screen shows before any scrolling: early in
+  // the day everything fits and the link would do nothing.
   let nowLine = $state<HTMLElement | null>(null);
+  let nowBelowFold = $state(false);
   function jumpToNow() {
     nowLine?.scrollIntoView({ block: "center", behavior: "smooth" });
   }
+
+  /** Where the now line sits on the unscrolled page, against the space above the tab bar. */
+  function measureNow() {
+    if (!nowLine) return;
+    const fromPageTop = nowLine.getBoundingClientRect().top + window.scrollY;
+    const visibleBottom = document.querySelector("nav.tabs")?.getBoundingClientRect().top ?? window.innerHeight;
+    // Room for the "now" label under the line.
+    nowBelowFold = fromPageTop + 24 > visibleBottom;
+  }
+  // Measured from the unscrolled position, so the link never appears or vanishes while scrolling
+  // (which would shift the timeline under the finger). Re-measured as the line moves down the day.
+  let nowY = $derived(Math.round(y(clock.now)));
+  $effect(() => {
+    void nowY;
+    void nowLine;
+    measureNow();
+  });
+  $effect(() => {
+    window.addEventListener("resize", measureNow);
+    return () => window.removeEventListener("resize", measureNow);
+  });
 
   let sleepBlocks = $derived(spread(
     sleeps.map((s): Block => {
@@ -155,7 +179,7 @@
 {/snippet}
 
 <div class="tl">
-  {#if isToday}
+  {#if isToday && nowBelowFold}
     <button class="link jump" onclick={jumpToNow}>Jump to now</button>
   {/if}
   <div class="heads">
