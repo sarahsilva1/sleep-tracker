@@ -224,6 +224,12 @@
     font-size: 14px;
     font-weight: 650;
   }
+  /* On the dark card the usual button colour all but disappears, so the chip takes a tint of the card's accent. */
+  @media (prefers-color-scheme: dark) {
+    .tips {
+      background: color-mix(in srgb, var(--d) 24%, transparent);
+    }
+  }
   .nighttips {
     display: inline-block;
     margin-top: 10px;
