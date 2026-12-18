@@ -88,7 +88,22 @@ export function wakeWindowLine(w: WakeWindow, stage: WakeWindowStage = "early"):
 /** Swaddling stops once a baby may roll, so that tip is only shown to about two months. */
 const SWADDLE_MAX_AGE_DAYS = 61;
 
+/** A run of text, bold or plain. Tips mark their key words with **double asterisks**. */
+export interface TextRun {
+  text: string;
+  bold: boolean;
+}
+
+/** Splits "**Swaddle snugly**, with hips loose" into bold and plain runs. */
+export function textRuns(marked: string): TextRun[] {
+  return marked
+    .split("**")
+    .map((text, i) => ({ text, bold: i % 2 === 1 }))
+    .filter((run) => run.text !== "");
+}
+
 export interface SettlingTips {
+  /** Each tip, with its key words wrapped in ** for scanning. */
   tips: string[];
   /** Set apart at the end: when to call the doctor. */
   doctor: string;
@@ -98,18 +113,18 @@ export function settlingTips(child: Pick<Child, "name" | "dateOfBirth">, now: Da
   const name = child.name;
   const ageDays = (now.getTime() - new Date(child.dateOfBirth + "T00:00:00").getTime()) / (24 * 60 * 60 * 1000);
   const tips = [
-    "Dim the room and cut stimulation: lights low, white noise on, no talking or eye contact.",
+    "**Dim the room and cut stimulation:** lights low, white noise on, no talking or eye contact.",
     ...(ageDays < SWADDLE_MAX_AGE_DAYS
-      ? ["Swaddle snugly, with hips loose and arms in, until there are signs of rolling."]
+      ? ["**Swaddle snugly**, with hips loose and arms in, until there are signs of rolling."]
       : []),
-    "Hold on the side or tummy in your arms only, while you're awake. Always on the back to sleep. Firm, rhythmic patting or swaying works better than gentle rocking.",
-    "Shush steadily, or use steady white noise about as loud as a shower, not right at the ear.",
-    `Offer a pacifier or a clean finger to suck. ${name} may want to suck even after a feed.`,
-    `Try a short walk or a baby carrier if ${name} stays wound up. Movement often works when rocking doesn't.`,
-    `Reset if you're both tense. If ${name} is still screaming after 20 minutes, a brief break (a few minutes in the crib while you breathe) can help, and so can handing ${name} to someone else.`,
+    "**Hold on the side or tummy** in your arms only, while you're awake. **Always on the back to sleep.** Firm, rhythmic patting or swaying works better than gentle rocking.",
+    "**Shush steadily**, or use steady white noise about as loud as a shower, not right at the ear.",
+    `**Offer a pacifier** or a clean finger to suck. ${name} may want to suck even after a feed.`,
+    `**Try a short walk or a baby carrier** if ${name} stays wound up. Movement often works when rocking doesn't.`,
+    `**Reset if you're both tense.** If ${name} is still screaming after 20 minutes, a brief break (a few minutes in the crib while you breathe) can help, and so can handing ${name} to someone else.`,
   ];
   return {
     tips,
-    doctor: `If ${name} can't settle for long stretches, seems in pain, or cries in a way that sounds different from usual, call the doctor.`,
+    doctor: `If ${name} can't settle for long stretches, seems in pain, or cries in a way that sounds different from usual, **call the doctor**.`,
   };
 }

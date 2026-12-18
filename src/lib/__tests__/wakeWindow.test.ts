@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageWakeWindow, settlingTips, wakeWindowFor, wakeWindowLine, wakeWindowRangeText, wakeWindowStage } from "../wakeWindow";
+import { ageWakeWindow, settlingTips, textRuns, wakeWindowFor, wakeWindowLine, wakeWindowRangeText, wakeWindowStage } from "../wakeWindow";
 import { awakeInTheNight } from "../prediction";
 import type { Child, SleepSession } from "../types";
 
@@ -64,16 +64,32 @@ describe("wake window reminder", () => {
   });
 
   it("words the settling tips with the child's name, and drops swaddling after about two months", () => {
+    const plain = (t: string) => textRuns(t).map((r) => r.text).join("");
     const newborn = settlingTips({ name: "Max", dateOfBirth: bornDaysAgo(34) }, now);
     expect(newborn.tips).toHaveLength(7);
-    expect(newborn.tips.some((t) => t.startsWith("Swaddle snugly"))).toBe(true);
-    expect(newborn.tips.some((t) => t.includes("Always on the back to sleep"))).toBe(true);
-    expect(newborn.doctor).toContain("If Max can't settle");
+    expect(newborn.tips.some((t) => plain(t).startsWith("Swaddle snugly"))).toBe(true);
+    expect(newborn.tips.some((t) => plain(t).includes("Always on the back to sleep"))).toBe(true);
+    expect(plain(newborn.doctor)).toContain("If Max can't settle");
     // No pronouns to get wrong.
     expect([...newborn.tips, newborn.doctor].join(" ")).not.toMatch(/\b(he|him|his|she|her)\b/i);
     const older = settlingTips({ name: "Max", dateOfBirth: bornDaysAgo(120) }, now);
     expect(older.tips).toHaveLength(6);
-    expect(older.tips.some((t) => t.startsWith("Swaddle"))).toBe(false);
+    expect(older.tips.some((t) => plain(t).startsWith("Swaddle"))).toBe(false);
+  });
+
+  it("marks key words in each tip for scanning", () => {
+    expect(textRuns("**Swaddle snugly**, with hips loose.")).toEqual([
+      { text: "Swaddle snugly", bold: true },
+      { text: ", with hips loose.", bold: false },
+    ]);
+    const { tips, doctor } = settlingTips({ name: "Max", dateOfBirth: bornDaysAgo(34) }, now);
+    // Every tip opens with its key words, and none is bold from end to end.
+    for (const tip of tips) {
+      const runs = textRuns(tip);
+      expect(runs[0].bold).toBe(true);
+      expect(runs.some((r) => !r.bold)).toBe(true);
+    }
+    expect(textRuns(doctor).filter((r) => r.bold).map((r) => r.text)).toEqual(["call the doctor"]);
   });
 
   it("can tell a night waking from being up for the day", () => {

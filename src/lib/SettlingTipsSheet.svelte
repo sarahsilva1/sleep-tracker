@@ -4,7 +4,7 @@
   import Icon from "./Icon.svelte";
   import { appState } from "./appState.svelte";
   import { ui } from "./ui.svelte";
-  import { settlingTips } from "./wakeWindow";
+  import { settlingTips, textRuns } from "./wakeWindow";
 
   /** A short list of ways to settle a baby who is near, or past, the end of a wake window. Text only. */
   let props: { childId: string } = $props();
@@ -13,19 +13,24 @@
   const content = child ? settlingTips(child, new Date()) : null;
 </script>
 
+{#snippet marked(text: string)}
+  {#each textRuns(text) as run, i (i)}{#if run.bold}<b>{run.text}</b>{:else}{run.text}{/if}{/each}
+{/snippet}
+
 <Sheet onClose={() => ui.close()}>
   {#if child && content}
     <div class="stitle sleep">
       <div class="badge"><Icon name="moon" /></div>
       <div class="serif name">Settling {child.name}</div>
+      <button class="ibtn" aria-label="Close tips" onclick={() => ui.close()}><Icon name="close" /></button>
     </div>
     <p class="lead">Here's what usually helps:</p>
     <ul>
       {#each content.tips as tip (tip)}
-        <li>{tip}</li>
+        <li>{@render marked(tip)}</li>
       {/each}
     </ul>
-    <p class="doctor">{content.doctor}</p>
+    <p class="doctor">{@render marked(content.doctor)}</p>
     <div class="row">
       <button class="btn plain" onclick={() => ui.close()}>Close</button>
     </div>
@@ -44,6 +49,10 @@
   }
   .name {
     font-size: 22px;
+    flex: 1;
+  }
+  b {
+    font-weight: 700;
   }
   .lead {
     font-size: 15px;
