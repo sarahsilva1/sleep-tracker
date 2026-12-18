@@ -12,6 +12,7 @@ export type SheetState =
   | { type: "bottle"; time?: string; containerId?: string; addTo?: string }
   | { type: "pump" }
   | { type: "editBag"; containerId: string }
+  | { type: "settlingTips"; childId: string }
   | { type: "pumpSaved"; pumpId: string };
 
 /** Which bottom sheet is open, if any. One at a time. */

@@ -63,11 +63,53 @@ export function wakeWindowRangeText(w: { min: number; max: number }): string {
   return `${formatDuration(w.min)}–${formatDuration(w.max)}`;
 }
 
-export function wakeWindowLine(w: WakeWindow): string {
+/**
+ * Where a baby awake for `awakeMinutes` is in the window:
+ *  - "early": plenty of time left; a quiet reminder of the range.
+ *  - "ending": the last 15 minutes; time to start settling, before the baby is overtired.
+ *  - "past": beyond the top of the range; the baby may already be overtired.
+ */
+export type WakeWindowStage = "early" | "ending" | "past";
+
+export function wakeWindowStage(w: WakeWindow, awakeMinutes: number): WakeWindowStage {
+  if (awakeMinutes >= w.max) return "past";
+  if (awakeMinutes >= w.max - WAKE_WINDOW_NEAR_MINUTES) return "ending";
+  return "early";
+}
+
+export function wakeWindowLine(w: WakeWindow, stage: WakeWindowStage = "early"): string {
+  if (stage === "ending") return "Wake window ending soon";
+  if (stage === "past") return "Past the usual wake window";
   return `${w.custom ? "Wake window" : "Wake window at this age"}: ${wakeWindowRangeText(w)}`;
 }
 
-/** Within 15 minutes of the top of the range, or past it. */
-export function wakeWindowIsNear(w: WakeWindow, awakeMinutes: number): boolean {
-  return awakeMinutes >= w.max - WAKE_WINDOW_NEAR_MINUTES;
+// --- Settling tips: a reminder for a tired parent, not medical advice ---
+
+/** Swaddling stops once a baby may roll, so that tip is only shown to about two months. */
+const SWADDLE_MAX_AGE_DAYS = 61;
+
+export interface SettlingTips {
+  tips: string[];
+  /** Set apart at the end: when to call the doctor. */
+  doctor: string;
+}
+
+export function settlingTips(child: Pick<Child, "name" | "dateOfBirth">, now: Date): SettlingTips {
+  const name = child.name;
+  const ageDays = (now.getTime() - new Date(child.dateOfBirth + "T00:00:00").getTime()) / (24 * 60 * 60 * 1000);
+  const tips = [
+    "Dim the room and cut stimulation: lights low, white noise on, no talking or eye contact.",
+    ...(ageDays < SWADDLE_MAX_AGE_DAYS
+      ? ["Swaddle snugly, with hips loose and arms in, until there are signs of rolling."]
+      : []),
+    "Hold on the side or tummy in your arms only, while you're awake. Always on the back to sleep. Firm, rhythmic patting or swaying works better than gentle rocking.",
+    "Shush steadily, or use steady white noise about as loud as a shower, not right at the ear.",
+    `Offer a pacifier or a clean finger to suck. ${name} may want to suck even after a feed.`,
+    `Try a short walk or a baby carrier if ${name} stays wound up. Movement often works when rocking doesn't.`,
+    `Reset if you're both tense. If ${name} is still screaming after 20 minutes, a brief break (a few minutes in the crib while you breathe) can help, and so can handing ${name} to someone else.`,
+  ];
+  return {
+    tips,
+    doctor: `If ${name} can't settle for long stretches, seems in pain, or cries in a way that sounds different from usual, call the doctor.`,
+  };
 }

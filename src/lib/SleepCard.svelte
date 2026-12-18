@@ -16,7 +16,7 @@
   import { requestSync } from "./sync";
   import { sleepLooksRegular, offerDismissed, dismissOffer } from "./regularity";
   import { predictWindDown, predictEstimatedWake, awakeInTheNight } from "./prediction";
-  import { wakeWindowFor, wakeWindowLine, wakeWindowIsNear } from "./wakeWindow";
+  import { wakeWindowFor, wakeWindowLine, wakeWindowStage } from "./wakeWindow";
   import { formatDuration, formatTime } from "./format";
 
   let child = $derived(appState.selectedChild);
@@ -47,17 +47,24 @@
     child && child.predictionsEnabled && running ? predictEstimatedWake(child, sessions, clock.now) : null,
   );
 
-  // A quiet reminder of the usual time awake at this age, for babies without predictions.
-  // It turns bolder within 15 minutes of the end of the range, and is left out during night wakings.
+  // The wake window line, for babies without predictions: a quiet reminder of the usual time
+  // awake at this age; in the last 15 minutes "ending soon", then "past", both with a button
+  // for settling tips. During a night waking there is no window to speak of, only the tips.
   let minute = $derived(Math.floor(clock.now.getTime() / 60000));
   let wakeWindow = $derived.by(() => {
     if (!child || running || !lastEnded) return null;
     const now = new Date(minute * 60000);
     const range = wakeWindowFor(child, now);
-    if (!range || awakeInTheNight(child, sessions, now)) return null;
+    if (!range) return null;
+    if (awakeInTheNight(child, sessions, now)) return { stage: "night" as const, text: "" };
     const awakeMinutes = (now.getTime() - new Date(lastEnded).getTime()) / 60000;
-    return { text: wakeWindowLine(range), near: wakeWindowIsNear(range, awakeMinutes) };
+    const stage = wakeWindowStage(range, awakeMinutes);
+    return { stage, text: wakeWindowLine(range, stage) };
   });
+
+  function showTips() {
+    if (child) ui.open({ type: "settlingTips", childId: child.id });
+  }
 
   // One sentence either way: when the next sleep is likely, or when this one is likely to end.
   let hero = $derived.by(() => {
@@ -152,8 +159,15 @@
       {/if}
     {/if}
 
-    {#if wakeWindow}
-      <p class="ww" class:near={wakeWindow.near}>{wakeWindow.text}</p>
+    {#if wakeWindow?.stage === "night"}
+      <button class="link nighttips" onclick={showTips}>Settling tips</button>
+    {:else if wakeWindow}
+      <div class="ww" class:near={wakeWindow.stage !== "early"}>
+        <span>{wakeWindow.text}</span>
+        {#if wakeWindow.stage !== "early"}
+          <button class="tips" onclick={showTips}>Settling tips</button>
+        {/if}
+      </div>
     {/if}
 
     <div class="row" class:tight={hero !== null}>
@@ -187,14 +201,32 @@
     margin-top: 0;
   }
   .ww {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 10px;
     margin-top: 10px;
     font-size: 14px;
     color: var(--muted);
   }
-  /* Close to the end of the wake window (or past it): the same words, harder to miss. */
+  /* The last 15 minutes of the wake window, and after it: harder to miss, with the tips to hand. */
   .ww.near {
     color: var(--d);
     font-weight: 700;
+  }
+  .tips {
+    height: 34px;
+    padding: 0 13px;
+    border-radius: 17px;
+    background: var(--btn);
+    color: var(--d);
+    font-size: 14px;
+    font-weight: 650;
+  }
+  .nighttips {
+    display: inline-block;
+    margin-top: 10px;
   }
   .learning {
     margin: -6px 0 14px;

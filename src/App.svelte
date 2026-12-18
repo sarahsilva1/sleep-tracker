@@ -17,6 +17,7 @@
   import EntrySheet from "./lib/EntrySheet.svelte";
   import BottleSheet from "./lib/BottleSheet.svelte";
   import BagSheet from "./lib/BagSheet.svelte";
+  import SettlingTipsSheet from "./lib/SettlingTipsSheet.svelte";
   import PumpSheet from "./lib/PumpSheet.svelte";
   import PumpSavedSheet from "./lib/PumpSavedSheet.svelte";
   import { dayKey } from "./lib/days";
@@ -97,6 +98,8 @@
       <BottleSheet time={sheet.time} containerId={sheet.containerId ?? null} addTo={sheet.addTo ?? null} />
     {:else if sheet.type === "pump"}
       <PumpSheet />
+    {:else if sheet.type === "settlingTips"}
+      <SettlingTipsSheet childId={sheet.childId} />
     {:else if sheet.type === "editBag"}
       <BagSheet containerId={sheet.containerId} />
     {:else if sheet.type === "pumpSaved"}

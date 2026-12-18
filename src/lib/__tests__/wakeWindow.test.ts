@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageWakeWindow, wakeWindowFor, wakeWindowIsNear, wakeWindowLine, wakeWindowRangeText } from "../wakeWindow";
+import { ageWakeWindow, settlingTips, wakeWindowFor, wakeWindowLine, wakeWindowRangeText, wakeWindowStage } from "../wakeWindow";
 import { awakeInTheNight } from "../prediction";
 import type { Child, SleepSession } from "../types";
 
@@ -53,11 +53,27 @@ describe("wake window reminder", () => {
     expect(wakeWindowRangeText({ min: 180, max: 240 })).toBe("3h–4h");
   });
 
-  it("becomes prominent within 15 minutes of the end of the range, and stays so after it", () => {
+  it("moves from a quiet reminder to ending soon in the last 15 minutes, then to past", () => {
     const range = wakeWindowFor(baby(), now)!; // 60-90 min
-    expect(wakeWindowIsNear(range, 74)).toBe(false);
-    expect(wakeWindowIsNear(range, 75)).toBe(true);
-    expect(wakeWindowIsNear(range, 120)).toBe(true);
+    expect(wakeWindowStage(range, 74)).toBe("early");
+    expect(wakeWindowStage(range, 75)).toBe("ending");
+    expect(wakeWindowStage(range, 89)).toBe("ending");
+    expect(wakeWindowStage(range, 90)).toBe("past");
+    expect(wakeWindowLine(range, "ending")).toBe("Wake window ending soon");
+    expect(wakeWindowLine(range, "past")).toBe("Past the usual wake window");
+  });
+
+  it("words the settling tips with the child's name, and drops swaddling after about two months", () => {
+    const newborn = settlingTips({ name: "Max", dateOfBirth: bornDaysAgo(34) }, now);
+    expect(newborn.tips).toHaveLength(7);
+    expect(newborn.tips.some((t) => t.startsWith("Swaddle snugly"))).toBe(true);
+    expect(newborn.tips.some((t) => t.includes("Always on the back to sleep"))).toBe(true);
+    expect(newborn.doctor).toContain("If Max can't settle");
+    // No pronouns to get wrong.
+    expect([...newborn.tips, newborn.doctor].join(" ")).not.toMatch(/\b(he|him|his|she|her)\b/i);
+    const older = settlingTips({ name: "Max", dateOfBirth: bornDaysAgo(120) }, now);
+    expect(older.tips).toHaveLength(6);
+    expect(older.tips.some((t) => t.startsWith("Swaddle"))).toBe(false);
   });
 
   it("can tell a night waking from being up for the day", () => {

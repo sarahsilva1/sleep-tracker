@@ -16,10 +16,13 @@ to four children's data — no accounts, no ads, no clutter.
     times it was interrupted; for a nap it is the usual length of that nap.
   - *Wake window*: for a baby under one year old with predictions off, the
     sleep card carries a quiet line such as "Wake window at this age: 60–90
-    min" while the baby is awake. It turns bold within 15 minutes of the end
-    of the range. The ranges are the ones sleep consultants' charts most
-    often give (no health body publishes them), so each child's range can
-    be changed, or the line switched off, in Settings.
+    min" while the baby is awake. In the last 15 minutes it becomes "Wake
+    window ending soon", and after that "Past the usual wake window", each
+    with a **Settling tips** button that opens a short list of ways to
+    settle an overtired baby (also offered, quietly, during night wakings).
+    The ranges are the ones sleep consultants' charts most often give (no
+    health body publishes them), so each child's range can be changed, or
+    the line switched off, in Settings.
   - *Sleep, compared with usual*: after 7 AM, a banner appears only when
     sleep so far today is well off the average by the same time of day over
     the previous week: a bit less (1h 30m behind), significantly less
